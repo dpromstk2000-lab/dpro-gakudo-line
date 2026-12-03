@@ -105,6 +105,51 @@
   }
   function addDays(dateText, days) { const d = new Date(`${dateText}T00:00:00Z`); d.setUTCDate(d.getUTCDate()+days); return d.toISOString().slice(0,10); }
 
+  let metricItems = [], calendarMode = "week", calendarDate = "";
+  const metricStates = {1:["planned","overdue_arrival"],2:["arrived","pickup_waiting","overdue_departure"],3:["departed"],4:["absent"]};
+  function metricRows(index) {
+    const children = dashboard?.attendance?.children || [];
+    if(index===0) return children;
+    if(metricStates[index]) return children.filter(c=>metricStates[index].includes(c.currentState));
+    if(index===7) return children.filter(c=>c.hasAllergy);
+    if(index===6) return (dashboard?.incidents||[]).filter(i=>!['resolved','closed'].includes(i.status));
+    if(index===11) return dashboard?.attendance?.handoffs||[];
+    return null;
+  }
+  function openMetric(index) {
+    const item=metricItems[index]; if(!item)return;
+    const rows=metricRows(index), note=$("#gakudoMetricNote"), links=$("#gakudoMetricLinks"), out=$("#gakudoMetricRows");
+    $("#gakudoMetricTitle").textContent=item[0]+"："+item[1]; links.replaceChildren();out.replaceChildren();
+    const go=(label,view)=>{const b=document.createElement('button');b.type='button';b.className='btn secondary';b.textContent=label;b.onclick=()=>{showView(view);if(view==='requests'){$("#requestStatus").value='pending';loadRequests().then(renderRequests).catch(e=>status(e.message,'error'));}if(view==='line'){$("#lineStatus").value='pending';loadLineRequests().then(renderLineRequests).catch(e=>status(e.message,'error'));}};links.append(b);};
+    if(index===5){go('欠席・利用変更・お迎え・一人帰り','requests');go('保護者LINE連携','line');const s=dashboard.summary||{};out.textContent=`利用変更 ${s.pendingAbsenceChanges||0}件／お迎え ${s.pendingPickupChanges||0}件／一人帰り ${s.pendingSoloReturns||0}件／LINE ${s.pendingLineLinks||0}件`;note.textContent='承認待ちの内訳です。各画面の状態を確認してください。';}
+    else if(index===8||index===9){go('児童・保護者台帳を開く','children');note.textContent='施設全体の集計値です。児童・保護者の詳細は台帳で確認できます。';}
+    else if(index===10){go('職員・権限管理を開く','staff');note.textContent='施設全体の集計値です。職員の詳細は権限管理で確認できます。';}
+    else if(rows){if(index===6)go('事故・ヒヤリハット管理','safety');if(index===7)go('児童台帳','children');if(index===11){const a=document.createElement('a');a.className='btn secondary';a.href='owner-ipad.html';a.textContent='iPadで申し送り管理';links.append(a);}
+      note.textContent=`${$("#ownerDate").value}／取得一覧 ${rows.length}件`+(Number(item[1])!==rows.length?'（API集計値との差があります。集計対象・取得範囲を確認してください。）':'');
+      if(!rows.length)out.textContent='該当する取得済みデータはありません。';
+      for(const r of rows){const a=document.createElement('article');a.className='owner-row';const d=document.createElement('div'), name=document.createElement('strong'),p=document.createElement('p');name.textContent=r.fullName||r.childName||'施設全体';p.textContent=index===6?(r.summary||''):index===11?(r.content||''):[label(r.currentState),r.grade?`${r.grade}年`:'',r.hasAllergy?'アレルギー注意':''].filter(Boolean).join('・');d.append(name,p);a.append(d);out.append(a);}}
+    showView('metric');
+  }
+  function calendarDates(mode,date){
+    if(mode==='day')return [date];
+    if(mode==='week'){const day=new Date(date+'T00:00:00Z').getUTCDay();const first=addDays(date,-((day+6)%7));return Array.from({length:7},(_,i)=>addDays(first,i));}
+    const [y,m]=date.split('-').map(Number),first=date.slice(0,7)+'-01',n=new Date(Date.UTC(y,m,0)).getUTCDate();return Array.from({length:n},(_,i)=>addDays(first,i));
+  }
+  function renderGakudoCalendar(){
+    if(!capacityData)return;const input=$("#gakudoCalDate");calendarDate=calendarDate||$("#capacityFrom").value||jstToday();input.value=calendarDate;
+    const grid=$("#gakudoCalGrid");grid.dataset.mode=calendarMode;grid.replaceChildren();
+    const dates=calendarDates(calendarMode,calendarDate),data=new Map((capacityData.capacityDays||[]).map(d=>[d.date,d]));
+    $("#gakudoCalNote").textContent=`${dates[0]} ～ ${dates.at(-1)}｜利用人数 / 定員・待機。未取得日は「未取得」と表示。取得範囲は上の日付指定で更新できます。`;
+    for(const b of $$("[data-cal]")){if(['day','week','month'].includes(b.dataset.cal))b.setAttribute('aria-pressed',String(b.dataset.cal===calendarMode));}
+    if(calendarMode==='month'){const weekday=new Date(dates[0]+'T00:00:00Z').getUTCDay();for(let i=0;i<(weekday+6)%7;i++){const pad=document.createElement('span');pad.setAttribute('aria-hidden','true');grid.append(pad);}}
+    for(const date of dates){const d=data.get(date),b=document.createElement('button'),title=document.createElement('b'),s=document.createElement('small');b.type='button';b.className='gakudo-cal-cell';b.dataset.date=date;b.dataset.today=String(date===jstToday());b.dataset.full=String(!!d&&(d.closed||d.remaining===0));title.textContent=date.slice(5)+' '+['日','月','火','水','木','金','土'][new Date(date+'T00:00:00Z').getUTCDay()];s.textContent=d?(d.closed?'受入停止':`${d.reservedCount??'—'} / ${d.capacity??'—'}　待機 ${d.waitlistCount??'—'}`):'未取得';b.append(title,s);b.disabled=!d;b.onclick=()=>{const edit=$$('.capacity-input').find(el=>el.dataset.date===date);if(edit){edit.closest('.capacity-day').scrollIntoView({block:'center'});edit.focus({preventScroll:true});}};grid.append(b);}
+  }
+  function changeCalendar(action){
+    if(['day','week','month'].includes(action))calendarMode=action;
+    else if(action==='today')calendarDate=jstToday();
+    else if(action==='prev'||action==='next'){const n=action==='prev'?-1:1;if(calendarMode==='month'){const [y,m]=calendarDate.split('-').map(Number);calendarDate=new Date(Date.UTC(y,m-1+n,1)).toISOString().slice(0,10);}else calendarDate=addDays(calendarDate,n*(calendarMode==='week'?7:1));}
+    renderGakudoCalendar();
+  }
   function renderDashboard() {
     const s = dashboard.summary || {};
     const items = [
@@ -115,7 +160,9 @@
       ["事故未完了", s.openIncidents || 0], ["アレルギー", s.allergyWarnings || 0],
       ["児童", s.activeChildren || 0], ["保護者", s.activeGuardians || 0], ["職員", s.activeStaff || 0], ["申し送り", s.openHandoffs || 0]
     ];
-    $("#ownerSummary").innerHTML = items.map(([k, v], i) => `<article class="owner-summary-card ${(i === 5 || i === 6 || i === 7) && Number(v) ? "alert-card" : ""}"><span>${esc(k)}</span><strong>${Number(v) || 0}</strong></article>`).join("");
+    metricItems=items;
+    $("#ownerSummary").innerHTML = items.map(([k, v], i) => `<button type="button" data-metric="${i}" class="owner-summary-card ${(i === 5 || i === 6 || i === 7) && Number(v) ? "alert-card" : ""}"><span>${esc(k)}</span><strong>${Number(v) || 0}</strong></button>`).join("");
+    $$("#ownerSummary [data-metric]").forEach(b=>b.onclick=()=>openMetric(Number(b.dataset.metric)));
 
     const children = dashboard.attendance?.children || [];
     $("#ownerTodayChildren").innerHTML = children.map(c => `<article class="owner-row"><div><strong>${esc(c.fullName)}</strong><p class="muted">${c.grade || "-"}年・${esc(label(c.departureMethod))}${c.hasAllergy ? "・アレルギー注意" : ""}</p></div>${chip(label(c.currentState), c.overdueArrival || c.overdueDeparture ? "danger" : c.hasAllergy ? "warn" : "")}</article>`).join("") || '<p class="muted">本日の予定はありません。</p>';
@@ -268,6 +315,7 @@
     $$(".period-edit").forEach(b=>b.onclick=()=>editPeriod(b.dataset.id));
     $("#capacityCalendar").innerHTML=(capacityData.capacityDays||[]).map(d=>`<article class="capacity-day ${d.closed?"closed":d.remaining===0?"full":d.remaining<=3?"limited":""}"><div><strong>${d.date}</strong><p>${d.period?.periodName||"通常日"}</p></div><div class="capacity-numbers"><b>${d.reservedCount}/${d.capacity}</b><small>待機 ${d.waitlistCount}</small></div><input class="control capacity-input" data-date="${d.date}" type="number" min="0" max="500" value="${d.capacity}"><label><input class="capacity-closed" data-date="${d.date}" type="checkbox" ${d.closed?"checked":""}>停止</label><button class="mini capacity-save" data-date="${d.date}" type="button">保存</button></article>`).join("");
     $$(".capacity-save").forEach(b=>b.onclick=()=>saveCapacityDay(b.dataset.date));
+    renderGakudoCalendar();
     $("#holidayApplications").innerHTML=(capacityData.applications||[]).map(a=>holidayApplicationCard(a)).join("")||'<p class="muted">申請はありません。</p>';
     $$(".holiday-review-save").forEach(b=>b.onclick=()=>reviewHolidayApplication(b.dataset.id));
     $("#waitingList").innerHTML=(capacityData.waitingList||[]).map(w=>`<article class="request-card"><div class="section-head"><div><strong>${esc(w.childName)}</strong><p>${(w.desiredWeekdays||[]).map(x=>["日","月","火","水","木","金","土"][x]).join("・")}希望</p></div>${chip(w.status,w.status==="waiting"?"warn":"")}</div><div class="request-actions"><button class="btn secondary wait-priority" data-id="${w.id}" data-priority="${w.priority}" type="button">優先度 ${w.priority}</button>${w.status==="waiting"?`<button class="btn primary wait-offer" data-id="${w.id}" type="button">利用案内</button>`:""}</div></article>`).join("")||'<p class="muted">待機登録はありません。</p>';
@@ -306,7 +354,9 @@
     $$(".owner-view").forEach(v => v.classList.add("hidden"));
     $$(".owner-nav button").forEach(b => b.classList.toggle("active", b.dataset.view === name));
     $(`#view${name.charAt(0).toUpperCase() + name.slice(1)}`).classList.remove("hidden");
+    $("#gakudoHome").classList.toggle("hidden",name==="dashboard");
     if (name === "audit") loadAudit().catch(e => status(e.message, "error"));
+    window.scrollTo({top:0,behavior:'instant'});
   }
 
   async function runSystemCheck() {
@@ -317,6 +367,10 @@
     } catch (e) { $("#systemResult").textContent = e.message; status(e.message, "error"); }
   }
 
+  $("#gakudoHome").onclick=()=>showView('dashboard');
+  $("#gakudoGuide").onclick=()=>{if(window.DPROGakudoTutorial?.openGuide)window.DPROGakudoTutorial.openGuide();else status('操作ガイドを読み込み中です。再度押してください。','error');};
+  $$("[data-cal]").forEach(b=>b.onclick=()=>changeCalendar(b.dataset.cal));
+  $("#gakudoCalDate").onchange=()=>{const d=$("#gakudoCalDate").value;if(d){calendarDate=d;renderGakudoCalendar();}};
   $("#ownerDate").value = jstToday();
   $("#capacityFrom").value = jstToday();
   $("#capacityTo").value = addDays(jstToday(),60);
@@ -337,7 +391,7 @@
   $("#auditSearch").onclick = () => loadAudit().catch(e => status(e.message, "error"));
   $("#auditClear").onclick = () => { $("#auditQuery").value = ""; loadAudit().catch(e => status(e.message, "error")); };
   $("#runSystemCheck").onclick = runSystemCheck;
-  $("#capacityReload").onclick = () => loadCapacity().then(renderCapacity).catch(e => status(e.message,"error"));
+  $("#capacityReload").onclick = () => loadCapacity().then(()=>{calendarDate=$("#capacityFrom").value||jstToday();renderCapacity();}).catch(e => status(e.message,"error"));
   $("#notificationReload").onclick = () => loadNotifications().then(renderNotifications).catch(e => status(e.message,"error"));
   $("#notificationPrepare").onclick = prepareNotifications;
   $("#notificationStatus").onchange = () => loadNotifications().then(renderNotifications).catch(e => status(e.message,"error"));
