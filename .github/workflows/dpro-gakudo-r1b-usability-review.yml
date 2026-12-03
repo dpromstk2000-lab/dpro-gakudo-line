@@ -1,0 +1,156 @@
+name: DPRO GAKUDO R1B usability review
+'on':
+  workflow_dispatch: {}
+  push:
+    paths:
+    - .github/workflows/dpro-gakudo-r1b-usability-review.yml
+permissions:
+  contents: read
+concurrency:
+  group: gakudo-r1b-review-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Source lock and frontend patch (no push)
+      shell: bash
+      run: |
+        set -euo pipefail
+        cat > "$RUNNER_TEMP/gakudo-patch.py" <<'GAKUDO_PATCH_EOF'
+        from pathlib import Path
+        import hashlib, re, subprocess
+        EXPECTED={'owner.html':'636ba32b5590e309c7aa5c62fc95e14c797f26dd','owner.js':'109772412ef5df6e5545240dfe961854c8edd64d','owner.css':'2dee53caa4425721b67ef969d92c6d3e59b7850c'}
+        for p,sha in EXPECTED.items():
+         b=Path(p).read_bytes(); assert hashlib.sha1(f'blob {len(b)}\0'.encode()+b).hexdigest()==sha, (p,'Concurrent edit: stop')
+        def rep(s,a,b):
+         assert s.count(a)==1,(a[:120],s.count(a));return s.replace(a,b,1)
+        h=Path('owner.html').read_text();j=Path('owner.js').read_text()
+        start=h.index('<div class="gakudo-calendar-bar" id="gakudoCalendarBar">');end=h.index('<h3>日別定員の編集（既存機能）</h3>',start)
+        calendar=h[start:end]
+        h=h[:start]+h[end:]
+        calendar=rep(calendar,'<div class="gakudo-cal-grid" id="gakudoCalGrid"></div>','<div class="gakudo-cal-grid" id="gakudoCalGrid"></div><div class="gakudo-cal-foot"><span id="gakudoSelectedDate" class="muted"></span><button type="button" id="gakudoEditCapacity" class="btn secondary">選択日の定員を編集</button></div>')
+        calendar='<section class="card owner-panel gakudo-main-calendar" id="gakudoMainCalendar"><div class="section-head"><h2>管理カレンダー</h2><span class="muted">日付を押して利用・入退室状況を確認</span></div>'+calendar+'</section>'
+        h=rep(h,'<div class="owner-summary-grid" id="ownerSummary"></div>','<div id="gakudoDashCalendarHost">'+calendar+'</div><div class="owner-summary-grid" id="ownerSummary"></div>')
+        h=rep(h,'<section class="owner-view hidden" id="viewMetric">','<section class="owner-view hidden" id="viewCalendar"><div class="view-heading"><div><p class="eyebrow">ATTENDANCE &amp; CAPACITY</p><h1>管理カレンダー</h1></div></div><div id="gakudoFullCalendarHost"></div></section>\n<section class="owner-view hidden" id="viewMetric">')
+        h=rep(h,'<button data-view="requests" type="button"><span>02</span>申請・承認</button>','<button data-view="calendar" type="button"><span>暦</span>管理カレンダー</button>\n<button data-view="requests" type="button"><span>02</span>申請・承認</button>')
+        h=rep(h,'<h2>本日の児童</h2>','<h2 id="gakudoAttendanceHeading">選択日の児童</h2>')
+        h=rep(h,'<div class="stack-list" id="auditList"></div>','<p class="muted" id="gakudoAuditNote" aria-live="polite">最新の履歴を取得します。</p><div class="gakudo-audit-pages"><button class="btn secondary" id="gakudoAuditPrev" type="button" disabled>前の20件</button><span id="gakudoAuditPage" aria-live="polite">—</span><button class="btn secondary" id="gakudoAuditNext" type="button" disabled>次の20件</button></div><div class="stack-list" id="auditList"></div>')
+        h=rep(h,'</head>','''<style id="gakudo-common-r1b">
+        .gakudo-main-calendar{margin-bottom:16px;padding:14px}.gakudo-main-calendar .section-head{flex-wrap:wrap;gap:6px}.gakudo-main-calendar .section-head h2{margin:0;font-size:21px}.gakudo-calendar-bar .mini{min-height:38px;padding:7px 12px}.gakudo-cal-grid{gap:6px}.gakudo-cal-cell{min-height:68px;padding:8px;line-height:1.3}.gakudo-cal-cell[data-selected="true"]{outline:2px solid #15576d;outline-offset:1px;background:#e5f3f7}.gakudo-cal-cell[data-full="true"]{background:#fff0f0}.gakudo-cal-foot,.gakudo-audit-pages{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:12px}.gakudo-audit-pages{justify-content:flex-start;margin-bottom:12px}.gakudo-audit-pages button:disabled{opacity:.45;cursor:not-allowed}.gakudo-main-calendar .gakudo-cal-grid[data-mode="day"] .gakudo-cal-cell{min-height:65px}.owner-summary-card[data-metric]{min-height:80px;padding:10px 14px}.owner-summary-card strong{font-size:28px}.owner-summary-grid{gap:9px;margin-bottom:14px}.view-heading h1{font-size:clamp(25px,3vw,36px)}.view-heading{margin-bottom:12px}.audit-card{margin:0;padding:10px 13px;overflow-wrap:anywhere}.audit-card p{margin:3px 0}.audit-card .section-head{flex-wrap:wrap}
+        @media(max-width:650px){.gakudo-cal-grid:not([data-mode="day"]){grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}.gakudo-cal-cell{padding:4px 2px;min-height:80px}.gakudo-cal-cell b{font-size:11px}.gakudo-cal-cell small{font-size:10px;word-break:break-word}.gakudo-calendar-bar .mini{padding:5px 8px}.owner-summary-card[data-metric]{min-height:74px}.gakudo-main-calendar{padding:9px}}
+        </style>\n</head>''')
+        # Separate calendar reads from the capacity editor. Do not invent counts for missing rows.
+        j=rep(j,'let metricItems = [], calendarMode = "week", calendarDate = "";','let metricItems = [], calendarMode = "week", calendarDate = "", calendarRows = [], calendarSeq=0, calendarMessage="", calendarLoading=false, selectedSeq=0, loadedDashboardDate="";')
+        j=rep(j,'dashboard = await A.ownerApi(`/admin/dashboard?date=${encodeURIComponent(date)}`);','dashboard = await A.ownerApi(`/admin/dashboard?date=${encodeURIComponent(date)}`); loadedDashboardDate=date;')
+        a=j.index('  function renderGakudoCalendar(){');b=j.index('  function renderDashboard() {',a)
+        j=j[:a]+'''  function renderGakudoCalendar(){
+            calendarDate=calendarDate||jstToday();$("#gakudoCalDate").value=calendarDate;
+            const grid=$("#gakudoCalGrid");grid.dataset.mode=calendarMode;grid.replaceChildren();
+            const dates=calendarDates(calendarMode,calendarDate),data=new Map(calendarRows.map(d=>[d.date,d]));
+            $("#gakudoCalNote").textContent=`${dates[0]} ～ ${dates.at(-1)}｜利用予定 / 定員・待機。${calendarMessage||'未取得は0件ではありません。'}`;
+            $("#gakudoSelectedDate").textContent=`選択日：${loadedDashboardDate||jstToday()}`;
+            $("#gakudoEditCapacity").disabled=calendarLoading||!loadedDashboardDate||!data.has(loadedDashboardDate);
+            for(const b of $$('[data-cal]'))if(['day','week','month'].includes(b.dataset.cal))b.setAttribute('aria-pressed',String(b.dataset.cal===calendarMode));
+            if(calendarMode==='month'){const weekday=new Date(dates[0]+'T00:00:00Z').getUTCDay();for(let i=0;i<(weekday+6)%7;i++){const pad=document.createElement('span');pad.setAttribute('aria-hidden','true');grid.append(pad);}}
+            for(const date of dates){const d=data.get(date),b=document.createElement('button'),title=document.createElement('b'),s=document.createElement('small');b.type='button';b.className='gakudo-cal-cell';b.dataset.date=date;b.dataset.today=String(date===jstToday());b.dataset.selected=String(date===loadedDashboardDate);b.dataset.full=String(!!d&&(d.closed||d.remaining===0));b.setAttribute('aria-label',date+'の利用・入退室状況');title.textContent=date.slice(5)+' '+['日','月','火','水','木','金','土'][new Date(date+'T00:00:00Z').getUTCDay()];s.textContent=d?(d.closed?'受入停止':`${d.reservedCount??'—'} / ${d.capacity??'—'} 待機 ${d.waitlistCount??'—'}`):calendarLoading?'取得中':'未取得';b.append(title,s);b.disabled=calendarLoading;b.onclick=()=>selectCalendarDay(date);grid.append(b);}
+          }
+          async function refreshCalendar(){
+            calendarDate=calendarDate||jstToday();const dates=calendarDates(calendarMode,calendarDate),seq=++calendarSeq;
+            calendarRows=[];calendarLoading=true;calendarMessage='取得中…';renderGakudoCalendar();
+            try{const data=await A.ownerApi(`/admin/holiday-capacity?from=${encodeURIComponent(dates[0])}&to=${encodeURIComponent(dates.at(-1))}`);if(seq!==calendarSeq)return;if(data.ok!==true)throw new Error('取得失敗');calendarRows=data.capacityDays||[];calendarMessage='';}
+            catch(e){if(seq!==calendarSeq)return;calendarMessage='定員情報を取得できません。日付別の児童情報は確認できます。';}
+            finally{if(seq===calendarSeq){calendarLoading=false;renderGakudoCalendar();}}
+          }
+          async function selectCalendarDay(date){
+            const seq=++selectedSeq;const token=A.getOwnerToken();
+            try{const data=await A.ownerApi(`/admin/dashboard?date=${encodeURIComponent(date)}`);if(seq!==selectedSeq||token!==A.getOwnerToken())return;if(data.ok!==true)throw new Error('取得失敗');dashboard=data;loadedDashboardDate=date;$("#ownerDate").value=date;renderDashboard();renderSafety();renderGakudoCalendar();showView('dashboard');}
+            catch(e){if(seq===selectedSeq){$("#ownerDate").value=loadedDashboardDate||jstToday();status('日付別情報の取得に失敗しました。前回取得した情報を表示しています。','error');}}
+          }
+          function changeCalendar(action){
+            calendarDate=calendarDate||jstToday();
+            if(['day','week','month'].includes(action))calendarMode=action;
+            else if(action==='today')calendarDate=jstToday();
+            else if(action==='prev'||action==='next'){const n=action==='prev'?-1:1;if(calendarMode==='month'){const [y,m]=calendarDate.split('-').map(Number);calendarDate=new Date(Date.UTC(y,m-1+n,1)).toISOString().slice(0,10);}else calendarDate=addDays(calendarDate,n*(calendarMode==='week'?7:1));}
+            refreshCalendar();
+          }
+        '''+j[b:]
+        j=rep(j,'    const s = dashboard.summary || {};\n    const items = [','    $("#gakudoAttendanceHeading").textContent=(loadedDashboardDate||$("#ownerDate").value)+" の児童";\n    const s = dashboard.summary || {};\n    const items = [')
+        j=rep(j,"|| '<p class=\"muted\">本日の予定はありません。</p>';","|| '<p class=\"muted\">選択日の予定はありません。</p>';")
+        j=rep(j,'    $$(".capacity-save").forEach(b=>b.onclick=()=>saveCapacityDay(b.dataset.date));\n    renderGakudoCalendar();','    $$(".capacity-save").forEach(b=>b.onclick=()=>saveCapacityDay(b.dataset.date));\n    refreshCalendar();')
+        a=j.index('  async function loadAudit() {');b=j.index('  function showView(name) {',a)
+        j=j[:a]+'''  let auditRows=[],auditPage=0,auditSeq=0;
+          function renderAudit(){
+            const total=auditRows.length,pages=Math.max(1,Math.ceil(total/20));auditPage=Math.min(Math.max(0,auditPage),pages-1);
+            const start=auditPage*20,end=Math.min(start+20,total);
+            $("#gakudoAuditPage").textContent=total?`${start+1}～${end}件 / 取得${total}件（${auditPage+1}/${pages}ページ）`:'0件';
+            $("#gakudoAuditPrev").disabled=auditPage===0;$("#gakudoAuditNext").disabled=end>=total;
+            $("#auditList").innerHTML=auditRows.slice(start,end).map(a=>`<article class="audit-card"><div class="section-head"><strong>${esc(a.action)}</strong><span>${dateTime(a.createdAt)}</span></div><p>実行者：${esc(a.actorId||a.actorType)}／対象：${esc(a.entityType||"-")} ${esc(a.entityId||"")}</p><small>${esc(a.requestId||"")}</small></article>`).join("")||'<p class="muted">操作履歴はありません。</p>';
+          }
+          async function loadAudit(){
+            const q=$("#auditQuery").value.trim(),seq=++auditSeq;auditRows=[];auditPage=0;renderAudit();$("#auditList").textContent='取得中…';$("#gakudoAuditNote").textContent='検索結果を取得中…';
+            try{const data=await A.ownerApi(`/admin/audit-logs?query=${encodeURIComponent(q)}&limit=150`);if(seq!==auditSeq)return;if(data.ok!==true)throw new Error('取得失敗');auditRows=data.logs||[];$("#gakudoAuditNote").textContent='最新の取得結果（最大150件）を20件ずつ表示。履歴は削除していません。';renderAudit();}
+            catch(e){if(seq!==auditSeq)return;$("#auditList").textContent='操作履歴を取得できませんでした。';$("#gakudoAuditNote").textContent='再検索してください。';status(e.message,'error');}
+          }
+
+        '''+j[b:]
+        j=rep(j,'  function showView(name) {\n    $$(".owner-view")','  function showView(name) {\n    if(name==="calendar")$("#gakudoFullCalendarHost").append($("#gakudoMainCalendar"));\n    if(name==="dashboard")$("#gakudoDashCalendarHost").append($("#gakudoMainCalendar"));\n    $$(".owner-view")')
+        j=rep(j,'  $("#gakudoCalDate").onchange=()=>{const d=$("#gakudoCalDate").value;if(d){calendarDate=d;renderGakudoCalendar();}};','''  $("#gakudoCalDate").onchange=()=>{const d=$("#gakudoCalDate").value;if(d){calendarDate=d;refreshCalendar();}};
+          $("#gakudoEditCapacity").onclick=async()=>{const date=loadedDashboardDate;if(!date)return;$("#capacityFrom").value=date;$("#capacityTo").value=date;showView('capacity');try{await loadCapacity();renderCapacity();const el=$$('.capacity-input').find(x=>x.dataset.date===date);if(el){el.closest('.capacity-day').scrollIntoView({block:'center'});el.focus({preventScroll:true});}else status('この日の定員編集情報は取得できませんでした。','error');}catch(e){status(e.message,'error');}};
+          $("#gakudoAuditPrev").onclick=()=>{auditPage--;renderAudit();};$("#gakudoAuditNext").onclick=()=>{auditPage++;renderAudit();};''')
+        j=rep(j,'  $("#ownerDate").onchange = () => loadDashboard().then(() => { renderDashboard(); renderSafety(); }).catch(e => status(e.message, "error"));','  $("#ownerDate").onchange = () => {const date=$("#ownerDate").value;if(date){calendarDate=date;refreshCalendar();selectCalendarDay(date);}};')
+        j=rep(j,'  $("#capacityReload").onclick = () => loadCapacity().then(()=>{calendarDate=$("#capacityFrom").value||jstToday();renderCapacity();}).catch(e => status(e.message,"error"));','  $("#capacityReload").onclick = () => loadCapacity().then(renderCapacity).catch(e => status(e.message,"error"));')
+        # Drop any pending in-flight reads on logout; do not show prior session data.
+        j=rep(j,'A.setOwnerToken(""); setLogged(false); };','A.setOwnerToken(""); ++calendarSeq; ++selectedSeq; ++auditSeq; calendarRows=[];auditRows=[];$("#auditList").replaceChildren();$("#gakudoCalGrid").replaceChildren();setLogged(false);showView("dashboard"); };')
+        # Keep old actions, auth and API implementation unchanged.
+        Path('owner.html').write_text(h);Path('owner.js').write_text(j)
+        subprocess.run(['node','--check','owner.js'],check=True)
+        for s in re.findall(r'<script\b[^>]*>(.*?)</script>',h,re.S|re.I):
+         if s.strip():subprocess.run(['node','--check','-'],input=s,text=True,check=True)
+        assert set(subprocess.check_output(['git','diff','--name-only'],text=True).splitlines())=={'owner.html','owner.js'}
+        print('PASS source lock, syntax, scope')
+        GAKUDO_PATCH_EOF
+        python "$RUNNER_TEMP/gakudo-patch.py"
+        git diff --check
+    - name: Install browser QA dependency
+      shell: bash
+      run: |
+        npm install --prefix "$RUNNER_TEMP/gakudoqa" --no-save --package-lock=false playwright@1.56.1
+        "$RUNNER_TEMP/gakudoqa/node_modules/.bin/playwright" install --with-deps chromium
+    - name: Browser QA with isolated mock API (no live data)
+      shell: bash
+      run: |
+        set -euo pipefail
+        cat > "$RUNNER_TEMP/gakudo-browser.cjs" <<'GAKUDO_QA_EOF'
+        const {chromium}=require('playwright');const assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path');
+        const root=process.cwd();const server=http.createServer((req,res)=>{const u=new URL(req.url,'http://localhost');const p=path.resolve(root,'.'+decodeURIComponent(u.pathname));if(!p.startsWith(root+path.sep)||!fs.existsSync(p)||!fs.statSync(p).isFile()){res.writeHead(404);return res.end('not found')}res.setHeader('Content-Type',p.endsWith('.js')?'application/javascript; charset=utf-8':p.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8');fs.createReadStream(p).pipe(res)});
+        (async()=>{let browser;let n=0;try{await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;browser=await chromium.launch({headless:true});const today=new Date(Date.now()+32400000).toISOString().slice(0,10);const add=(d,i)=>{const x=new Date(d+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+i);return x.toISOString().slice(0,10)};const children=['planned','overdue_arrival','arrived','pickup_waiting','overdue_departure','departed','absent'].map((currentState,i)=>({id:'qa-'+i,fullName:'QA児童'+i,grade:1,currentState,hasAllergy:i===2,departureMethod:'guardian_pickup',overdueArrival:i===1,overdueDeparture:i===4}));const summary={total:7,planned:1,overdueArrival:1,arrived:1,pickupWaiting:1,overdueDeparture:1,departed:1,absent:1,pendingLineLinks:1,pendingAbsenceChanges:2,pendingPickupChanges:1,pendingSoloReturns:1,openIncidents:0,allergyWarnings:1,activeChildren:7,activeGuardians:6,activeStaff:1,openHandoffs:1};const capacityDays=Array.from({length:61},(_,i)=>({date:add(today,i),reservedCount:4,capacity:40,remaining:36,waitlistCount:0,closed:false}));
+        const responses={'/owner/login':{ok:true,token:'mock-owner-token'},'/admin/dashboard':{ok:true,summary,staff:{displayName:'QA管理者',staffCode:'QA',role:'manager'},facility:{facilityName:'架空QA施設'},attendance:{children,handoffs:[{childName:'QA児童2',content:'架空申し送り',priority:'high'}]},pendingRequests:[],incidents:[]},'/admin/requests':{ok:true,absenceChanges:[],pickupChanges:[],soloReturns:[]},'/staff/families':{ok:true,children:[]},'/admin/line-link-requests':{ok:true,requests:[]},'/admin/staff':{ok:true,staff:[]},'/admin/holiday-capacity':{ok:true,summary:{},capacityDays,periods:[],applications:[],waitingList:[]},'/admin/notifications':{ok:true,summary:{},alerts:[],jobs:[],runs:[]},'/admin/system-check':{ok:true}};
+        responses['/admin/audit-logs']={ok:true,logs:Array.from({length:150},(_,i)=>({action:'qa-action-'+i,createdAt:today+'T00:00:00Z',actorType:'mock',entityType:'mock',entityId:'qa-'+i}))};
+        fs.mkdirSync('gakudo-qa-evidence',{recursive:true});for(const [w,h] of [[1920,1080],[1366,768],[1024,768],[390,844]]){const ctx=await browser.newContext({viewport:{width:w,height:h},timezoneId:'Asia/Tokyo'}),page=await ctx.newPage(),errors=[],unexpected=[];page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',async route=>{const q=route.request(),u=new URL(q.url());if(q.url().startsWith(origin+'/'))return route.continue();if(u.hostname!=='dpro-gakudo-line-api.dpromstk2000.workers.dev'){unexpected.push(q.url());return route.abort()}const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'GET, POST, OPTIONS'};if(q.method()==='OPTIONS')return route.fulfill({status:204,headers});if((q.method()==='GET'||(q.method()==='POST'&&u.pathname==='/owner/login'))&&responses[u.pathname])return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify(u.pathname==='/admin/holiday-capacity'?{...responses[u.pathname],capacityDays:(()=>{const from=u.searchParams.get('from')||today,to=u.searchParams.get('to')||add(from,60),arr=[];for(let d=from;d<=to&&arr.length<185;d=add(d,1))arr.push({date:d,reservedCount:4,capacity:40,remaining:36,waitlistCount:0,closed:false});return arr})()}:u.pathname==='/admin/dashboard'?{...responses[u.pathname],attendance:{...responses[u.pathname].attendance,children:children.map(c=>({...c,fullName:c.fullName+' '+(u.searchParams.get('date')||today)}))}}:u.pathname==='/admin/audit-logs'&&u.searchParams.get('query')?{ok:true,logs:responses[u.pathname].logs.filter(x=>x.action===u.searchParams.get('query'))}:responses[u.pathname])});unexpected.push(q.method()+' '+u.pathname);return route.abort()});await page.goto(origin+'/owner.html');await page.locator('#ownerDemoLogin').click();await page.locator('#ownerApp').waitFor({state:'visible',timeout:15000});assert.equal(await page.locator('#ownerSummary [data-metric]').count(),12);n++;for(let i=0;i<12;i++){await page.locator(`#ownerSummary [data-metric="${i}"]`).click();await page.locator('#viewMetric').waitFor({state:'visible'});const expected={0:7,1:2,2:3,3:1,4:1,6:0,7:1,11:1};if(i in expected){assert.equal(await page.locator('#gakudoMetricRows .owner-row').count(),expected[i]);n++}if(i===5){assert.equal(await page.locator('#gakudoMetricLinks button').count(),2);n++}await page.locator('#gakudoHome').click();await page.locator('#viewDashboard').waitFor({state:'visible'});n++}const dims=await page.evaluate(()=>{const r=document.querySelector('.owner-shell').getBoundingClientRect();return {left:r.left,right:innerWidth-r.right,overflow:document.documentElement.scrollWidth-innerWidth}});assert.ok(dims.overflow<=3,JSON.stringify(dims));n++;if(w>800){assert.ok(dims.left<=2&&dims.right<=2,JSON.stringify(dims));n++}await page.screenshot({path:`gakudo-qa-evidence/dashboard-${w}.png`,fullPage:true});await page.locator('#gakudoDashCalendarHost #gakudoMainCalendar').waitFor({state:'visible'});await page.waitForFunction(()=>document.querySelector('#gakudoCalNote').textContent.includes('未取得は0件'));assert.equal(await page.locator('.gakudo-cal-cell').count(),7);n++;await page.locator('[data-cal="day"]').click();await page.waitForFunction(()=>document.querySelector('.gakudo-cal-cell:not([disabled])'));assert.equal(await page.locator('.gakudo-cal-cell').count(),1);n++;await page.locator('[data-cal="next"]').click();await page.waitForFunction(()=>document.querySelector('.gakudo-cal-cell:not([disabled])'));assert.equal(await page.locator('.gakudo-cal-cell').getAttribute('data-date'),add(today,1));n++;await page.locator('.gakudo-cal-cell').click();await page.waitForFunction(d=>document.querySelector('#gakudoAttendanceHeading').textContent.includes(d),add(today,1));assert.ok((await page.locator('#ownerTodayChildren').textContent()).includes(add(today,1)));n++;await page.locator('.owner-nav [data-view="calendar"]').click();await page.locator('#gakudoFullCalendarHost #gakudoMainCalendar').waitFor({state:'visible'});await page.locator('[data-cal="month"]').click();await page.waitForFunction(()=>document.querySelector('.gakudo-cal-cell:not([disabled])'));assert.equal(await page.locator('.gakudo-cal-cell').count(),new Date(Number(add(today,1).slice(0,4)),Number(add(today,1).slice(5,7)),0).getDate());n++;await page.locator('[data-cal="today"]').click();await page.waitForFunction(()=>document.querySelector('.gakudo-cal-cell:not([disabled])'));await page.locator(`.gakudo-cal-cell[data-date="${today}"]`).click();await page.locator('#gakudoDashCalendarHost #gakudoMainCalendar').waitFor({state:'visible'});await page.waitForFunction(d=>document.querySelector('#gakudoAttendanceHeading').textContent.includes(d),today);n++;await page.locator('#gakudoEditCapacity').click();await page.locator('#viewCapacity').waitFor({state:'visible'});await page.waitForFunction(d=>document.activeElement?.dataset?.date===d,today);assert.equal(await page.locator('#capacityFrom').inputValue(),today);n++;await page.locator('#gakudoHome').click();await page.locator('.owner-nav [data-view="audit"]').click();await page.waitForFunction(()=>document.querySelectorAll('#auditList .audit-card').length===20);assert.ok((await page.locator('#gakudoAuditPage').textContent()).includes('150'));n++;for(let p=1;p<8;p++){await page.locator('#gakudoAuditNext').click();assert.equal(await page.locator('#auditList .audit-card').count(),p===7?10:20);n++;}assert.equal(await page.locator('#gakudoAuditNext').isDisabled(),true);n++;await page.locator('#gakudoAuditPrev').click();assert.equal(await page.locator('#auditList .audit-card').count(),20);n++;await page.locator('#auditQuery').fill('qa-action-5');await page.locator('#auditSearch').click();await page.waitForFunction(()=>document.querySelectorAll('#auditList .audit-card').length===1);assert.equal(await page.locator('#gakudoAuditPrev').isDisabled(),true);n++;await page.locator('#auditClear').click();await page.waitForFunction(()=>document.querySelectorAll('#auditList .audit-card').length===20);n++;await page.screenshot({path:`gakudo-qa-evidence/audit-${w}.png`,fullPage:true});await page.locator('#gakudoHome').click();await page.screenshot({path:`gakudo-qa-evidence/calendar-${w}.png`,fullPage:true});await page.locator('.owner-nav [data-view="system"]').click();await page.locator('#viewSystem').waitFor({state:'visible'});await page.locator('#runSystemCheck').click();await page.waitForFunction(()=>document.querySelector('#systemResult').textContent.includes('true'));n++;await page.waitForFunction(()=>!!window.DPROGakudoTutorial?.openGuide);await page.locator('#gakudoGuide').click();await page.locator('#dpt-gakudo-guide').waitFor({state:'visible'});assert.equal(await page.locator('#dpt-gakudo-launch').isVisible(),false);n++;await page.locator('#dpt-gakudo-guide [data-gclose]').click();assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);n+=2;await ctx.close();console.log('PASS mocked owner browser '+w+'x'+h)}fs.writeFileSync('gakudo-qa-evidence/result.json',JSON.stringify({assertions:n,passed:n,mode:'mock-only',liveApiWrites:0},null,2));console.log('PASS '+n+' browser assertions');}catch(e){console.error(e);process.exitCode=1}finally{if(browser)await browser.close();server.close()}})();
+        GAKUDO_QA_EOF
+        NODE_PATH="$RUNNER_TEMP/gakudoqa/node_modules" node "$RUNNER_TEMP/gakudo-browser.cjs"
+    - name: Upload evidence
+      uses: actions/upload-artifact@v4
+      with:
+        name: GAKUDO_R1B_QA_EVIDENCE
+        path: gakudo-qa-evidence/
+        if-no-files-found: error
+        retention-days: 7
+    - name: Upload validated frontend files (no automatic deployment)
+      uses: actions/upload-artifact@v4
+      with:
+        name: DPRO_GAKUDO_R1B_GITHUB_ROOT
+        path: |
+          owner.html
+          owner.js
+        if-no-files-found: error
+        retention-days: 7
+      if: success()
