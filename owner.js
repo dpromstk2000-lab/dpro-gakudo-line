@@ -71,7 +71,7 @@
 
   async function loadDashboard() {
     const date = $("#ownerDate").value || jstToday();
-    dashboard = await A.ownerApi(`/admin/dashboard?date=${encodeURIComponent(date)}`);
+    dashboard = await A.ownerApi(`/admin/dashboard?date=${encodeURIComponent(date)}`); loadedDashboardDate=date;
   }
   async function loadRequests() {
     const v = $("#requestStatus").value || "pending";
@@ -105,7 +105,7 @@
   }
   function addDays(dateText, days) { const d = new Date(`${dateText}T00:00:00Z`); d.setUTCDate(d.getUTCDate()+days); return d.toISOString().slice(0,10); }
 
-  let metricItems = [], calendarMode = "week", calendarDate = "";
+  let metricItems = [], calendarMode = "week", calendarDate = "", calendarRows = [], calendarSeq=0, calendarMessage="", calendarLoading=false, selectedSeq=0, loadedDashboardDate="";
   const metricStates = {1:["planned","overdue_arrival"],2:["arrived","pickup_waiting","overdue_departure"],3:["departed"],4:["absent"]};
   function metricRows(index) {
     const children = dashboard?.attendance?.children || [];
@@ -136,21 +136,37 @@
     const [y,m]=date.split('-').map(Number),first=date.slice(0,7)+'-01',n=new Date(Date.UTC(y,m,0)).getUTCDate();return Array.from({length:n},(_,i)=>addDays(first,i));
   }
   function renderGakudoCalendar(){
-    if(!capacityData)return;const input=$("#gakudoCalDate");calendarDate=calendarDate||$("#capacityFrom").value||jstToday();input.value=calendarDate;
+    calendarDate=calendarDate||jstToday();$("#gakudoCalDate").value=calendarDate;
     const grid=$("#gakudoCalGrid");grid.dataset.mode=calendarMode;grid.replaceChildren();
-    const dates=calendarDates(calendarMode,calendarDate),data=new Map((capacityData.capacityDays||[]).map(d=>[d.date,d]));
-    $("#gakudoCalNote").textContent=`${dates[0]} ～ ${dates.at(-1)}｜利用人数 / 定員・待機。未取得日は「未取得」と表示。取得範囲は上の日付指定で更新できます。`;
-    for(const b of $$("[data-cal]")){if(['day','week','month'].includes(b.dataset.cal))b.setAttribute('aria-pressed',String(b.dataset.cal===calendarMode));}
+    const dates=calendarDates(calendarMode,calendarDate),data=new Map(calendarRows.map(d=>[d.date,d]));
+    $("#gakudoCalNote").textContent=`${dates[0]} ～ ${dates.at(-1)}｜利用予定 / 定員・待機。${calendarMessage||'未取得は0件ではありません。'}`;
+    $("#gakudoSelectedDate").textContent=`選択日：${loadedDashboardDate||jstToday()}`;
+    $("#gakudoEditCapacity").disabled=calendarLoading||!loadedDashboardDate||!data.has(loadedDashboardDate);
+    for(const b of $$('[data-cal]'))if(['day','week','month'].includes(b.dataset.cal))b.setAttribute('aria-pressed',String(b.dataset.cal===calendarMode));
     if(calendarMode==='month'){const weekday=new Date(dates[0]+'T00:00:00Z').getUTCDay();for(let i=0;i<(weekday+6)%7;i++){const pad=document.createElement('span');pad.setAttribute('aria-hidden','true');grid.append(pad);}}
-    for(const date of dates){const d=data.get(date),b=document.createElement('button'),title=document.createElement('b'),s=document.createElement('small');b.type='button';b.className='gakudo-cal-cell';b.dataset.date=date;b.dataset.today=String(date===jstToday());b.dataset.full=String(!!d&&(d.closed||d.remaining===0));title.textContent=date.slice(5)+' '+['日','月','火','水','木','金','土'][new Date(date+'T00:00:00Z').getUTCDay()];s.textContent=d?(d.closed?'受入停止':`${d.reservedCount??'—'} / ${d.capacity??'—'}　待機 ${d.waitlistCount??'—'}`):'未取得';b.append(title,s);b.disabled=!d;b.onclick=()=>{const edit=$$('.capacity-input').find(el=>el.dataset.date===date);if(edit){edit.closest('.capacity-day').scrollIntoView({block:'center'});edit.focus({preventScroll:true});}};grid.append(b);}
+    for(const date of dates){const d=data.get(date),b=document.createElement('button'),title=document.createElement('b'),s=document.createElement('small');b.type='button';b.className='gakudo-cal-cell';b.dataset.date=date;b.dataset.today=String(date===jstToday());b.dataset.selected=String(date===loadedDashboardDate);b.dataset.full=String(!!d&&(d.closed||d.remaining===0));b.setAttribute('aria-label',date+'の利用・入退室状況');title.textContent=date.slice(5)+' '+['日','月','火','水','木','金','土'][new Date(date+'T00:00:00Z').getUTCDay()];s.textContent=d?(d.closed?'受入停止':`${d.reservedCount??'—'} / ${d.capacity??'—'} 待機 ${d.waitlistCount??'—'}`):calendarLoading?'取得中':'未取得';b.append(title,s);b.disabled=calendarLoading;b.onclick=()=>selectCalendarDay(date);grid.append(b);}
+  }
+  async function refreshCalendar(){
+    calendarDate=calendarDate||jstToday();const dates=calendarDates(calendarMode,calendarDate),seq=++calendarSeq;
+    calendarRows=[];calendarLoading=true;calendarMessage='取得中…';renderGakudoCalendar();
+    try{const data=await A.ownerApi(`/admin/holiday-capacity?from=${encodeURIComponent(dates[0])}&to=${encodeURIComponent(dates.at(-1))}`);if(seq!==calendarSeq)return;if(data.ok!==true)throw new Error('取得失敗');calendarRows=data.capacityDays||[];calendarMessage='';}
+    catch(e){if(seq!==calendarSeq)return;calendarMessage='定員情報を取得できません。日付別の児童情報は確認できます。';}
+    finally{if(seq===calendarSeq){calendarLoading=false;renderGakudoCalendar();}}
+  }
+  async function selectCalendarDay(date){
+    const seq=++selectedSeq;const token=A.getOwnerToken();
+    try{const data=await A.ownerApi(`/admin/dashboard?date=${encodeURIComponent(date)}`);if(seq!==selectedSeq||token!==A.getOwnerToken())return;if(data.ok!==true)throw new Error('取得失敗');dashboard=data;loadedDashboardDate=date;$("#ownerDate").value=date;renderDashboard();renderSafety();renderGakudoCalendar();showView('dashboard');}
+    catch(e){if(seq===selectedSeq){$("#ownerDate").value=loadedDashboardDate||jstToday();status('日付別情報の取得に失敗しました。前回取得した情報を表示しています。','error');}}
   }
   function changeCalendar(action){
+    calendarDate=calendarDate||jstToday();
     if(['day','week','month'].includes(action))calendarMode=action;
     else if(action==='today')calendarDate=jstToday();
     else if(action==='prev'||action==='next'){const n=action==='prev'?-1:1;if(calendarMode==='month'){const [y,m]=calendarDate.split('-').map(Number);calendarDate=new Date(Date.UTC(y,m-1+n,1)).toISOString().slice(0,10);}else calendarDate=addDays(calendarDate,n*(calendarMode==='week'?7:1));}
-    renderGakudoCalendar();
+    refreshCalendar();
   }
   function renderDashboard() {
+    $("#gakudoAttendanceHeading").textContent=(loadedDashboardDate||$("#ownerDate").value)+" の児童";
     const s = dashboard.summary || {};
     const items = [
       ["利用予定", s.total || 0], ["未入室", (s.planned || 0) + (s.overdueArrival || 0)],
@@ -165,7 +181,7 @@
     $$("#ownerSummary [data-metric]").forEach(b=>b.onclick=()=>openMetric(Number(b.dataset.metric)));
 
     const children = dashboard.attendance?.children || [];
-    $("#ownerTodayChildren").innerHTML = children.map(c => `<article class="owner-row"><div><strong>${esc(c.fullName)}</strong><p class="muted">${c.grade || "-"}年・${esc(label(c.departureMethod))}${c.hasAllergy ? "・アレルギー注意" : ""}</p></div>${chip(label(c.currentState), c.overdueArrival || c.overdueDeparture ? "danger" : c.hasAllergy ? "warn" : "")}</article>`).join("") || '<p class="muted">本日の予定はありません。</p>';
+    $("#ownerTodayChildren").innerHTML = children.map(c => `<article class="owner-row"><div><strong>${esc(c.fullName)}</strong><p class="muted">${c.grade || "-"}年・${esc(label(c.departureMethod))}${c.hasAllergy ? "・アレルギー注意" : ""}</p></div>${chip(label(c.currentState), c.overdueArrival || c.overdueDeparture ? "danger" : c.hasAllergy ? "warn" : "")}</article>`).join("") || '<p class="muted">選択日の予定はありません。</p>';
 
     $("#ownerPendingPreview").innerHTML = (dashboard.pendingRequests || []).slice(0, 8).map(r => `<article class="owner-row"><div><strong>${esc(r.childName || "-")}</strong><p>${esc(label(r.kind))}・${esc(r.targetDate || r.validFrom || "")}</p></div>${chip("承認待ち", "warn")}</article>`).join("") || '<p class="muted">承認待ちはありません。</p>';
     $("#ownerHandoffs").innerHTML = (dashboard.attendance?.handoffs || []).map(h => `<article class="owner-row priority-${esc(h.priority)}"><div><strong>${esc(h.childName || "施設全体")}</strong><p>${esc(h.content)}</p></div>${chip(label(h.priority), h.priority === "urgent" ? "danger" : h.priority === "high" ? "warn" : "")}</article>`).join("") || '<p class="muted">未完了の申し送りはありません。</p>';
@@ -315,7 +331,7 @@
     $$(".period-edit").forEach(b=>b.onclick=()=>editPeriod(b.dataset.id));
     $("#capacityCalendar").innerHTML=(capacityData.capacityDays||[]).map(d=>`<article class="capacity-day ${d.closed?"closed":d.remaining===0?"full":d.remaining<=3?"limited":""}"><div><strong>${d.date}</strong><p>${d.period?.periodName||"通常日"}</p></div><div class="capacity-numbers"><b>${d.reservedCount}/${d.capacity}</b><small>待機 ${d.waitlistCount}</small></div><input class="control capacity-input" data-date="${d.date}" type="number" min="0" max="500" value="${d.capacity}"><label><input class="capacity-closed" data-date="${d.date}" type="checkbox" ${d.closed?"checked":""}>停止</label><button class="mini capacity-save" data-date="${d.date}" type="button">保存</button></article>`).join("");
     $$(".capacity-save").forEach(b=>b.onclick=()=>saveCapacityDay(b.dataset.date));
-    renderGakudoCalendar();
+    refreshCalendar();
     $("#holidayApplications").innerHTML=(capacityData.applications||[]).map(a=>holidayApplicationCard(a)).join("")||'<p class="muted">申請はありません。</p>';
     $$(".holiday-review-save").forEach(b=>b.onclick=()=>reviewHolidayApplication(b.dataset.id));
     $("#waitingList").innerHTML=(capacityData.waitingList||[]).map(w=>`<article class="request-card"><div class="section-head"><div><strong>${esc(w.childName)}</strong><p>${(w.desiredWeekdays||[]).map(x=>["日","月","火","水","木","金","土"][x]).join("・")}希望</p></div>${chip(w.status,w.status==="waiting"?"warn":"")}</div><div class="request-actions"><button class="btn secondary wait-priority" data-id="${w.id}" data-priority="${w.priority}" type="button">優先度 ${w.priority}</button>${w.status==="waiting"?`<button class="btn primary wait-offer" data-id="${w.id}" type="button">利用案内</button>`:""}</div></article>`).join("")||'<p class="muted">待機登録はありません。</p>';
@@ -344,13 +360,23 @@
   async function notificationRetry(id){try{await A.ownerApi(`/admin/notifications/jobs/${id}/retry`,{method:"POST",body:{}});await loadNotifications();renderNotifications();status("通知を再試行キューへ戻しました。")}catch(e){status(e.message,"error")}}
   async function prepareNotifications(){try{const result=await A.ownerApi('/admin/notifications/prepare',{method:'POST',body:{}});await loadNotifications();renderNotifications();status(`自動確認を実行しました（警告${result.alertsPrepared||0}・通知${result.jobsPrepared||0}）。`)}catch(e){status(e.message,"error")}}
 
-  async function loadAudit() {
-    const q = $("#auditQuery").value.trim();
-    const data = await A.ownerApi(`/admin/audit-logs?query=${encodeURIComponent(q)}&limit=150`);
-    $("#auditList").innerHTML = (data.logs || []).map(a => `<article class="audit-card"><div class="section-head"><strong>${esc(a.action)}</strong><span>${dateTime(a.createdAt)}</span></div><p>実行者：${esc(a.actorId || a.actorType)}／対象：${esc(a.entityType || "-")} ${esc(a.entityId || "")}</p><small>${esc(a.requestId || "")}</small></article>`).join("") || '<p class="muted">操作履歴はありません。</p>';
+  let auditRows=[],auditPage=0,auditSeq=0;
+  function renderAudit(){
+    const total=auditRows.length,pages=Math.max(1,Math.ceil(total/20));auditPage=Math.min(Math.max(0,auditPage),pages-1);
+    const start=auditPage*20,end=Math.min(start+20,total);
+    $("#gakudoAuditPage").textContent=total?`${start+1}～${end}件 / 取得${total}件（${auditPage+1}/${pages}ページ）`:'0件';
+    $("#gakudoAuditPrev").disabled=auditPage===0;$("#gakudoAuditNext").disabled=end>=total;
+    $("#auditList").innerHTML=auditRows.slice(start,end).map(a=>`<article class="audit-card"><div class="section-head"><strong>${esc(a.action)}</strong><span>${dateTime(a.createdAt)}</span></div><p>実行者：${esc(a.actorId||a.actorType)}／対象：${esc(a.entityType||"-")} ${esc(a.entityId||"")}</p><small>${esc(a.requestId||"")}</small></article>`).join("")||'<p class="muted">操作履歴はありません。</p>';
+  }
+  async function loadAudit(){
+    const q=$("#auditQuery").value.trim(),seq=++auditSeq;auditRows=[];auditPage=0;renderAudit();$("#auditList").textContent='取得中…';$("#gakudoAuditNote").textContent='検索結果を取得中…';
+    try{const data=await A.ownerApi(`/admin/audit-logs?query=${encodeURIComponent(q)}&limit=150`);if(seq!==auditSeq)return;if(data.ok!==true)throw new Error('取得失敗');auditRows=data.logs||[];$("#gakudoAuditNote").textContent='最新の取得結果（最大150件）を20件ずつ表示。履歴は削除していません。';renderAudit();}
+    catch(e){if(seq!==auditSeq)return;$("#auditList").textContent='操作履歴を取得できませんでした。';$("#gakudoAuditNote").textContent='再検索してください。';status(e.message,'error');}
   }
 
   function showView(name) {
+    if(name==="calendar")$("#gakudoFullCalendarHost").append($("#gakudoMainCalendar"));
+    if(name==="dashboard")$("#gakudoDashCalendarHost").append($("#gakudoMainCalendar"));
     $$(".owner-view").forEach(v => v.classList.add("hidden"));
     $$(".owner-nav button").forEach(b => b.classList.toggle("active", b.dataset.view === name));
     $(`#view${name.charAt(0).toUpperCase() + name.slice(1)}`).classList.remove("hidden");
@@ -370,7 +396,9 @@
   $("#gakudoHome").onclick=()=>showView('dashboard');
   $("#gakudoGuide").onclick=()=>{if(window.DPROGakudoTutorial?.openGuide)window.DPROGakudoTutorial.openGuide();else status('操作ガイドを読み込み中です。再度押してください。','error');};
   $$("[data-cal]").forEach(b=>b.onclick=()=>changeCalendar(b.dataset.cal));
-  $("#gakudoCalDate").onchange=()=>{const d=$("#gakudoCalDate").value;if(d){calendarDate=d;renderGakudoCalendar();}};
+  $("#gakudoCalDate").onchange=()=>{const d=$("#gakudoCalDate").value;if(d){calendarDate=d;refreshCalendar();}};
+  $("#gakudoEditCapacity").onclick=async()=>{const date=loadedDashboardDate;if(!date)return;$("#capacityFrom").value=date;$("#capacityTo").value=date;showView('capacity');try{await loadCapacity();renderCapacity();const el=$$('.capacity-input').find(x=>x.dataset.date===date);if(el){el.closest('.capacity-day').scrollIntoView({block:'center'});el.focus({preventScroll:true});}else status('この日の定員編集情報は取得できませんでした。','error');}catch(e){status(e.message,'error');}};
+  $("#gakudoAuditPrev").onclick=()=>{auditPage--;renderAudit();};$("#gakudoAuditNext").onclick=()=>{auditPage++;renderAudit();};
   $("#ownerDate").value = jstToday();
   $("#capacityFrom").value = jstToday();
   $("#capacityTo").value = addDays(jstToday(),60);
@@ -380,9 +408,9 @@
   $("#ownerDemoLogin").onclick = () => login(C.demo.managerCode, C.demo.accessCode).catch(e => status(e.message, "error"));
   $("#ownerLoginBtn").onclick = () => login($("#ownerStaffCode").value, $("#ownerAccessCode").value).catch(e => status(e.message, "error"));
   $("#ownerClearCode").onclick = () => { $("#ownerAccessCode").value = ""; $("#ownerAccessCode").focus(); };
-  $("#ownerLogout").onclick = async () => { try { await A.ownerApi("/auth/logout", { method: "POST" }); } catch {} A.setOwnerToken(""); setLogged(false); };
+  $("#ownerLogout").onclick = async () => { try { await A.ownerApi("/auth/logout", { method: "POST" }); } catch {} A.setOwnerToken(""); ++calendarSeq; ++selectedSeq; ++auditSeq; calendarRows=[];auditRows=[];$("#auditList").replaceChildren();$("#gakudoCalGrid").replaceChildren();setLogged(false);showView("dashboard"); };
   $("#ownerReload").onclick = () => loadAll().then(() => status("全体を更新しました。")).catch(e => status(e.message, "error"));
-  $("#ownerDate").onchange = () => loadDashboard().then(() => { renderDashboard(); renderSafety(); }).catch(e => status(e.message, "error"));
+  $("#ownerDate").onchange = () => {const date=$("#ownerDate").value;if(date){calendarDate=date;refreshCalendar();selectCalendarDay(date);}};
   $("#requestStatus").onchange = () => loadRequests().then(renderRequests).catch(e => status(e.message, "error"));
   $("#lineStatus").onchange = () => loadLineRequests().then(renderLineRequests).catch(e => status(e.message, "error"));
   $("#childSearchBtn").onclick = () => loadFamily().then(renderChildren).catch(e => status(e.message, "error"));
@@ -391,7 +419,7 @@
   $("#auditSearch").onclick = () => loadAudit().catch(e => status(e.message, "error"));
   $("#auditClear").onclick = () => { $("#auditQuery").value = ""; loadAudit().catch(e => status(e.message, "error")); };
   $("#runSystemCheck").onclick = runSystemCheck;
-  $("#capacityReload").onclick = () => loadCapacity().then(()=>{calendarDate=$("#capacityFrom").value||jstToday();renderCapacity();}).catch(e => status(e.message,"error"));
+  $("#capacityReload").onclick = () => loadCapacity().then(renderCapacity).catch(e => status(e.message,"error"));
   $("#notificationReload").onclick = () => loadNotifications().then(renderNotifications).catch(e => status(e.message,"error"));
   $("#notificationPrepare").onclick = prepareNotifications;
   $("#notificationStatus").onchange = () => loadNotifications().then(renderNotifications).catch(e => status(e.message,"error"));
