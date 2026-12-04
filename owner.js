@@ -383,7 +383,21 @@
     catch(e){if(seq!==auditSeq)return;$("#auditList").textContent='操作履歴を取得できませんでした。';$("#gakudoAuditNote").textContent='再検索してください。';status(e.message,'error');}
   }
 
+  let gfsSeq=0,gfsVersion=null,gfsBusy=false;
+  const gfsKeys=['facilityName','shortName','operatorName','postalCode','address','phone','email','capacityRegular','capacityLongHoliday','openingTime','schoolDayOpeningTime','closingTime'];
+  const gfsSafetyLabels={lineLinkApprovalRequired:'LINE連携承認',pickupChangeApprovalRequired:'お迎え変更承認',soloReturnApprovalRequired:'一人帰り承認',guardianNoticeEnabled:'保護者通知',arrivalNoticeEnabled:'入室通知',departureNoticeEnabled:'退室通知',overdueAlertMinutes:'お迎え超過警告（分）',unenteredAlertMinutes:'未入室警告（分）',unattendedDepartureBlock:'無人退室防止',allergyWarningEnabled:'アレルギー警告',productionGuard:'Production Guard',lineDeliveryEnabled:'LINE配信許可',demoDeliveryMode:'DEMO通知モード'};
+  function clearFacility(){gfsVersion=null;gfsBusy=false;$("#gfsFields").disabled=true;$("#gfsForm").reset();$("#gfsSafety").replaceChildren();}
+  function drawFacility(data){
+    const f=data.facility||{},v=Number(f.version);if(data.ok!==true||!Number.isSafeInteger(v)||v<1||!f.facilityName)throw new Error('施設設定の取得内容を確認できません。');
+    for(const k of gfsKeys){const el=$("#gfs-"+k);el.value=f[k]??'';if(el.type==='time')el.value=String(f[k]??'').slice(0,5);}
+    gfsVersion=v;const target=$("#gfsSafety");target.replaceChildren();for(const [k,label] of Object.entries(gfsSafetyLabels)){const box=document.createElement('div');box.className='gfs-safety-item';const h=document.createElement('strong'),val=document.createElement('span');h.textContent=label;const value=data.safety?.[k];val.textContent=typeof value==='boolean'?(value?'有効':'無効'):value==null?'未確認':String(value);box.append(h,val);target.append(box);}
+    $("#gfsFields").disabled=data.canEdit!==true;$("#gfsStatus").textContent=data.canEdit===true?'現在の設定を取得しました。':'閲覧専用です。';
+  }
+  async function loadFacility(){const seq=++gfsSeq,token=A.getOwnerToken();clearFacility();$("#gfsStatus").textContent='施設設定を取得中…';try{const d=await A.ownerApi('/admin/facility-settings');if(seq!==gfsSeq||token!==A.getOwnerToken())return;drawFacility(d);}catch(e){if(seq===gfsSeq)$("#gfsStatus").textContent='施設設定を取得できません。権限またはAPIの状態を確認してください。保存はできません。';}}
+  async function saveFacility(e){e.preventDefault();if(gfsBusy||gfsVersion===null||$("#gfsFields").disabled)return;const body={expectedVersion:gfsVersion};for(const k of gfsKeys){const el=$("#gfs-"+k);body[k]=el.type==='number'?Number(el.value):el.value.trim();}if(body.openingTime>=body.closingTime||body.schoolDayOpeningTime>=body.closingTime){$("#gfsStatus").textContent='開所時間は閉所時間より前にしてください。';return;}if(!confirm('施設設定を保存しますか？ 既存の日別定員・利用予定は変更されません。'))return;const seq=++gfsSeq,token=A.getOwnerToken();gfsBusy=true;$("#gfsFields").disabled=true;$("#gfsStatus").textContent='保存中…';try{const d=await A.ownerApi('/admin/facility-settings',{method:'POST',body});if(seq!==gfsSeq||token!==A.getOwnerToken())return;drawFacility(d);$("#gfsFields").disabled=true;$("#gfsStatus").textContent='保存済み・業務画面を更新中…';$("#ownerFacilityName").textContent=d.facility.facilityName;try{await loadDashboard();renderDashboard();renderSafety();await loadCapacity();renderCapacity();}catch(x){status('保存済みです。業務画面の再読み込みが必要です。','error');}if(seq===gfsSeq&&token===A.getOwnerToken()){$("#gfsFields").disabled=d.canEdit!==true;$("#gfsStatus").textContent='設定を保存しました。';}}catch(x){if(seq===gfsSeq){gfsVersion=null;$("#gfsStatus").textContent='保存を確認できません。再読み込みして最新設定を確認してください。';$("#gfsFields").disabled=true;}}finally{if(seq===gfsSeq)gfsBusy=false;}}
+  $("#gfsReload").onclick=()=>{if(!gfsBusy)loadFacility();};$("#gfsForm").onsubmit=saveFacility;
   function showView(name) {
+    if(name==="facility")loadFacility();
     $$(".owner-view").forEach(v => v.classList.add("hidden"));
     $$(".owner-nav button").forEach(b => b.classList.toggle("active", b.dataset.view === name));
     $(`#view${name.charAt(0).toUpperCase() + name.slice(1)}`).classList.remove("hidden");
@@ -417,7 +431,7 @@
   $("#ownerDemoLogin").onclick = () => login(C.demo.managerCode, C.demo.accessCode).catch(e => status(e.message, "error"));
   $("#ownerLoginBtn").onclick = () => login($("#ownerStaffCode").value, $("#ownerAccessCode").value).catch(e => status(e.message, "error"));
   $("#ownerClearCode").onclick = () => { $("#ownerAccessCode").value = ""; $("#ownerAccessCode").focus(); };
-  $("#ownerLogout").onclick = async () => { try { await A.ownerApi("/auth/logout", { method: "POST" }); } catch {} A.setOwnerToken(""); ++calendarSeq; ++selectedSeq; ++auditSeq; calendarRows=[];auditRows=[];$("#auditList").replaceChildren();$("#gakudoCalGrid").replaceChildren();setLogged(false);showView("dashboard"); };
+  $("#ownerLogout").onclick = async () => { try { await A.ownerApi("/auth/logout", { method: "POST" }); } catch {} A.setOwnerToken(""); ++gfsSeq; clearFacility(); ++calendarSeq; ++selectedSeq; ++auditSeq; calendarRows=[];auditRows=[];$("#auditList").replaceChildren();$("#gakudoCalGrid").replaceChildren();setLogged(false);showView("dashboard"); };
   $("#ownerReload").onclick = () => loadAll().then(() => status("全体を更新しました。")).catch(e => status(e.message, "error"));
   $("#ownerDate").onchange = () => {const date=$("#ownerDate").value;if(date){calendarDate=date;refreshCalendar();selectCalendarDay(date);}};
   $("#requestStatus").onchange = () => loadRequests().then(renderRequests).catch(e => status(e.message, "error"));
