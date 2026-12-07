@@ -50,6 +50,7 @@
     });
     A.setOwnerToken(result.token);
     await loadAll();
+    r9OpenRequestedView();
     status("管理者画面を開きました。");
   }
 
@@ -396,6 +397,15 @@
   async function loadFacility(){const seq=++gfsSeq,token=A.getOwnerToken();clearFacility();$("#gfsStatus").textContent='施設設定を取得中…';try{const d=await A.ownerApi('/admin/facility-settings');if(seq!==gfsSeq||token!==A.getOwnerToken())return;drawFacility(d);}catch(e){if(seq===gfsSeq)$("#gfsStatus").textContent='施設設定を取得できません。権限またはAPIの状態を確認してください。保存はできません。';}}
   async function saveFacility(e){e.preventDefault();if(gfsBusy||gfsVersion===null||$("#gfsFields").disabled)return;const body={expectedVersion:gfsVersion};for(const k of gfsKeys){const el=$("#gfs-"+k);body[k]=el.type==='number'?Number(el.value):el.value.trim();}if(body.openingTime>=body.closingTime||body.schoolDayOpeningTime>=body.closingTime){$("#gfsStatus").textContent='開所時間は閉所時間より前にしてください。';return;}if(!confirm('施設設定を保存しますか？ 既存の日別定員・利用予定は変更されません。'))return;const seq=++gfsSeq,token=A.getOwnerToken();gfsBusy=true;$("#gfsFields").disabled=true;$("#gfsStatus").textContent='保存中…';try{const d=await A.ownerApi('/admin/facility-settings',{method:'POST',body});if(seq!==gfsSeq||token!==A.getOwnerToken())return;drawFacility(d);$("#gfsFields").disabled=true;$("#gfsStatus").textContent='保存済み・業務画面を更新中…';$("#ownerFacilityName").textContent=d.facility.facilityName;try{await loadDashboard();renderDashboard();renderSafety();await loadCapacity();renderCapacity();}catch(x){status('保存済みです。業務画面の再読み込みが必要です。','error');}if(seq===gfsSeq&&token===A.getOwnerToken()){$("#gfsFields").disabled=d.canEdit!==true;$("#gfsStatus").textContent='設定を保存しました。';}}catch(x){if(seq===gfsSeq){gfsVersion=null;$("#gfsStatus").textContent='保存を確認できません。再読み込みして最新設定を確認してください。';$("#gfsFields").disabled=true;}}finally{if(seq===gfsSeq)gfsBusy=false;}}
   $("#gfsReload").onclick=()=>{if(!gfsBusy)loadFacility();};$("#gfsForm").onsubmit=saveFacility;
+  function r9OpenRequestedView() {
+    if(C.facilityCode!=="dpro_gakudo_demo"||C.apiBase!=="https://dpro-gakudo-line-api.dpromstk2000.workers.dev"||dashboard?.facility?.facilityCode!=="dpro_gakudo_demo"||dashboard.facility.environment!=="demo"||!["owner","manager","leader"].includes(dashboard?.staff?.role)||!A.getOwnerToken())return;
+    const q=new URLSearchParams(location.search);
+    if(q.getAll("view").length!==1)return;
+    const view=q.get("view"), allowed=["dashboard","calendar","requests","children","capacity","notifications","line","safety","staff","facility","audit","system"];
+    if(!allowed.includes(view)){showView("dashboard");return;}
+    showView(view);
+    if(view==="calendar"){calendarDate=loadedDashboardDate||jstToday();refreshCalendar();}
+  }
   function showView(name) {
     if(name==="facility")loadFacility();
     $$(".owner-view").forEach(v => v.classList.add("hidden"));
@@ -428,6 +438,9 @@
   $("#ownerFacilityCode").value = C.facilityCode;
   $("#ownerStaffCode").value = C.demo.managerCode;
   $("#ownerVersion").textContent = C.version;
+  if(C.facilityCode==="dpro_gakudo_demo"&&C.apiBase==="https://dpro-gakudo-line-api.dpromstk2000.workers.dev"){
+    const note=document.createElement("p");note.setAttribute("role","note");note.style.cssText="padding:10px 14px;background:#effaf5;color:#164536;border:1px solid #b9dfd1;border-radius:8px;line-height:1.6;margin:10px 0";note.textContent="公開DEMOは閲覧専用です。保存・申請承認・入退室登録・通知送信・初期化はできません。実在する児童・保護者の情報は入力しないでください。";$("#ownerLogin").before(note);
+  }
   $("#ownerDemoLogin").onclick = () => login(C.demo.managerCode, C.demo.accessCode).catch(e => status(e.message, "error"));
   $("#ownerLoginBtn").onclick = () => login($("#ownerStaffCode").value, $("#ownerAccessCode").value).catch(e => status(e.message, "error"));
   $("#ownerClearCode").onclick = () => { $("#ownerAccessCode").value = ""; $("#ownerAccessCode").focus(); };
@@ -453,7 +466,7 @@
 
   (async () => {
     if (A.getOwnerToken()) {
-      try { await loadAll(); } catch { A.setOwnerToken(""); setLogged(false); }
+      try { await loadAll(); r9OpenRequestedView(); } catch { A.setOwnerToken(""); setLogged(false); }
     }
   })();
 })();
