@@ -22,7 +22,7 @@
 #viewDashboard #ownerSummary{margin-bottom:12px;gap:12px}#viewDashboard .owner-summary-card[data-metric]{min-height:98px;padding:14px 16px}#viewDashboard .owner-summary-card span{font-size:16px;line-height:1.35}#viewDashboard .owner-summary-card strong{font-size:34px;line-height:1.25}.gakudo-calendar-summary{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:10px 14px;margin-bottom:14px}.gakudo-calendar-summary>div:first-child{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}.gakudo-summary-actions{display:flex;flex-wrap:wrap;gap:8px}.gakudo-summary-actions button{min-height:38px}.gakudo-approval-note{margin-top:8px;padding:8px;border-radius:8px;background:#fff7e7;display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}@media(max-width:800px){#viewDashboard .owner-summary-card[data-metric]{min-height:82px;padding:10px 12px}#viewDashboard .owner-summary-card strong{font-size:28px}#viewDashboard .owner-summary-card span{font-size:14px}.gakudo-calendar-summary{padding:10px}.gakudo-summary-actions{width:100%}.gakudo-summary-actions button{flex:1;white-space:normal}}
 </style>
 <style id="gakudo-common-r1d">#gfsFields{border:0;margin:0;padding:0;min-width:0}#viewFacility .owner-panel{margin-bottom:14px}.gfs-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}#gfsSave{margin-bottom:14px;min-height:44px}#gfsStatus{font-weight:600;overflow-wrap:anywhere}.gfs-safety-item{padding:10px;border:1px solid #d3e2e1;border-radius:8px;overflow-wrap:anywhere}.gfs-safety-item strong{display:block;margin-bottom:4px}@media(max-width:700px){.gfs-grid{grid-template-columns:1fr}}</style>
-</head>
+<link rel="stylesheet" href="tutorial.css?v=R13C"><script src="support-data.js?v=R13C" defer></script><script src="tutorial.js?v=R13C" defer></script></head>
 <body class="owner-body">
 <header class="owner-header">
 <div class="owner-header-inner">
@@ -58,7 +58,7 @@
 
 </nav>
 <div class="sidebar-actions"><button class="btn secondary" id="ownerReload" type="button">全体を再読込</button><button class="btn danger" id="ownerLogout" type="button">ログアウト</button></div>
-<div class="sidebar-actions gakudo-guide"><button class="btn secondary" id="gakudoGuide" type="button">操作ガイド</button></div>
+<div class="sidebar-actions gakudo-guide"><button class="btn secondary" id="gakudoGuide" type="button">操作サポート</button></div>
 </aside>
 <div class="owner-content"><button class="btn secondary gakudo-home hidden" id="gakudoHome" type="button">← ダッシュボードへ戻る</button>
 <section class="owner-view" id="viewDashboard">
@@ -115,7 +115,7 @@
 </main>
 <dialog class="owner-dialog" id="childModal"><form method="dialog"><button aria-label="閉じる" class="dialog-close">×</button></form><div id="childModalBody"></div></dialog>
 <footer class="footer"><span id="ownerVersion"></span></footer>
-<script src="config.js"></script><script src="common.js"></script><script src="owner.js?v=GAKUDO-R1-20261203-r9c"></script>
+<script src="config.js"></script><script src="common.js?v=R13C"></script><script src="owner.js?v=GAKUDO-R1-20261203-r9c"></script>
 <script>
 /* GAKUDO-DEMO-PREVIEW-AUTOLOGIN-20260802 */
 (() => {
