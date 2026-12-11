@@ -1,1 +1,51 @@
-<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DPRO GAKUDO｜印刷用操作マニュアル</title><link rel="stylesheet" href="support-docs.css"><script defer src="support-data.js"></script><script defer src="support-docs.js"></script></head><body><header><h1>DPRO GAKUDO｜印刷用操作マニュアル</h1></header><main><div class="no-print"><div class="toolbar"><button id="close-tab">このタブを閉じる</button><a class="action" id="back-link" target="_blank" rel="noopener noreferrer">業務画面を開く（認証必要）</a><a class="action" id="training-link" target="_blank" rel="noopener noreferrer">独立閲覧体験を開く</a></div><p id="close-note" class="note"></p><h2>役割を選択</h2><div class="roles" id="roles"></div></div><div class="print-entry no-print"><button id="quick">かんたん操作マニュアル（A4・1枚）</button><button id="detail">詳細操作マニュアル（全業務）</button></div><div class="toolbar no-print"><button id="print">印刷・PDF保存</button></div><section id="content" class="paper"></section></main></body></html>
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DPRO GAKUDO｜印刷用操作マニュアル</title><link rel="icon" href="data:,"><style>*{box-sizing:border-box}body{margin:0;color:#183832;background:#f4f7f6;font:16px/1.65 system-ui,sans-serif}main{max-width:1150px;margin:auto;padding:20px}header{background:#0e5b51;color:white;padding:16px max(16px,calc((100vw - 1110px)/2))}h1{font-size:25px;margin:0}h2{font-size:21px}h3{font-size:17px;margin:0 0 5px}p{margin:5px 0 12px}button,a.action{min-height:44px;border:1px solid #adc3ba;border-radius:8px;background:white;color:#164b41;padding:9px 13px;font:inherit;cursor:pointer;text-decoration:none}button[aria-pressed=true]{background:#0e5b51;color:white}.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.roles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.roles button{text-align:left;white-space:normal}.roles b,.roles small{display:block}.layout{display:grid;grid-template-columns:minmax(190px,250px) minmax(0,1fr);gap:16px;margin-top:16px}.toc{display:flex;flex-direction:column;gap:5px}.toc button{text-align:left}.content,.paper{background:white;border:1px solid #d1dfda;border-radius:12px;padding:20px;min-width:0}.mobile{display:none}.print-entry{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}.paper article{margin:0 0 14px;break-inside:avoid}.paper .sub{color:#355d51;font-size:12px}.paper.quick article{margin:0 0 7px}.paper.quick h3{font-size:13px}.paper.quick p{font-size:12px;line-height:1.4;margin:0}.paper.quick{padding:12px}.paper.quick h2{font-size:18px;margin:4px 0}.note{font-size:13px;color:#4b665f}@media(max-width:650px){main{padding:12px}.roles{grid-template-columns:1fr 1fr}.layout{display:block}.toc{display:none}.mobile{display:block;width:100%;min-height:44px;font:inherit;margin-bottom:12px}.print-entry{grid-template-columns:1fr}.content{padding:14px}}@page{size:A4 portrait;margin:12mm}@media print{body{background:white;color:#111;font-size:11pt}header,.no-print{display:none!important}main{padding:0;max-width:none;margin:0}.paper{border:0;padding:0;border-radius:0}.paper.quick{padding:0}.paper.quick h2{font-size:16pt}.paper.quick h3{font-size:10pt}.paper.quick p{font-size:9pt;line-height:1.35}.paper.quick article{margin-bottom:5px}.paper article{break-inside:avoid}.paper p{orphans:2;widows:2}}
+</style></head><body><header><h1>DPRO GAKUDO｜印刷用操作マニュアル</h1></header><main><div class="no-print"><div class="toolbar"><button id="close-tab">このタブを閉じる</button><a class="action" id="back-link" target="_blank" rel="noopener noreferrer">業務画面を開く（認証必要）</a><a class="action" id="training-link" target="_blank" rel="noopener noreferrer">独立閲覧体験を開く</a></div><p id="close-note" class="note"></p><h2>役割を選択</h2><div class="roles" id="roles"></div></div><div class="print-entry no-print"><button id="quick">かんたん操作マニュアル（A4・1枚）</button><button id="detail">詳細操作マニュアル（全業務）</button></div><div class="toolbar no-print"><button id="print">印刷・PDF保存</button></div><section id="content" class="paper"><p>マニュアルの表示を準備しています。</p></section><noscript><p>JavaScriptを有効にするとマニュアルを表示できます。</p></noscript></main><script>
+window.GAKUDO_SUPPORT = {
+ owner:{name:'管理者PC',page:'owner.html',app:'ownerApp',topics:[
+ ['ログイン・初回確認','dashboard','.owner-nav [data-view="dashboard"]','管理者ログインで施設コード・職員コード・管理コードを確認。ログイン後、施設名と対象日を確認します。公開DEMOでは管理者体験を選択し、実在情報を入力しません。'],
+ ['施設ダッシュボード','dashboard','#viewDashboard h1','対象日を選び、児童・承認待ち・申し送り・事故情報を確認。「今日に戻る」で当日に戻ります。'],
+ ['管理カレンダー','calendar','[data-cal="day"]','日・週・月を切り替え、日付を選択。選択日の定員・入退室状況を確認。「選択日の定員を編集」で定員画面へ移動します。'],
+ ['申請・承認','requests','#viewRequests h1','承認待ち等の状態を選択し、欠席・利用変更、お迎え変更、一人帰りの申請内容を確認。権限のある本番管理者が承認・却下を判断し、反映済み等の状態を確認します。'],
+ ['児童台帳','children','#newChild','児童・保護者台帳で状態や検索条件を指定。「児童を登録」から必要情報を入力し、実際の登録は権限のある本番のみで行います。'],
+ ['長期休暇・定員','capacity','#newHolidayPeriod','期間名・開始日・終了日などを入力して期間を保存。日別定員、待機、長期休暇申請を確認し、施設の運用条件を守ります。'],
+ ['通知・警告','notifications','#viewNotifications h1','通知・安全警告・自動確認で未対応の警告と通知キューを確認。「今すぐ自動確認」は本番で必要性を確認して実行し、結果を確認します。'],
+ ['LINE連携','line','#viewLine h1','保護者LINE連携の承認待ちを確認し、本人確認と照合後、権限のある管理者が判断します。'],
+ ['安全・事故','safety','#viewSafety h1','事故・ヒヤリハットの内容と対応状況を確認。緊急時は画面操作より児童の安全確保を優先します。'],
+ ['職員権限','staff','#viewStaff h1','職員・権限管理で職員と権限を確認し、必要最小限の権限を設定します。'],
+ ['施設設定','facility','#viewFacility h1','施設名・定員・開所時間等を確認。必須項目を入力し「設定を保存」。結果表示を確認し、必要に応じて再読み込みします。'],
+ ['操作履歴','audit','#auditSearch','検索条件で操作履歴を絞り込み、前の20件／次の20件で確認します。'],
+ ['SYSTEM CHECK','system','#runSystemCheck','一括確認で検査結果を確認。専用検査画面で詳細を確認できます。DEMO基本データ準備などの書込みは体験では実行しません。'],
+ ['困ったとき・FAQ','dashboard','.owner-nav [data-view="dashboard"]','データが表示されない場合は対象日・施設・接続を確認し、全体を再読込。権限エラーは管理者へ相談。保存結果が不明な場合は重複登録せず状態を確認します。']]},
+ owner_ipad:{name:'管理者iPad',page:'owner-ipad.html',app:'ipadApp',topics:[
+ ['ログイン・今日','today','.ipad-tabs [data-view="today"]','施設・職員・管理コードを確認しログイン。「今日」で注意児童、承認待ち、申し送り、事故情報を確認します。'],
+ ['入退室','attendance','#ipadViewAttendance h1','状態で絞り込み、児童とお迎え方法・警告を照合。実際の入退室操作は本人確認後に権限のある本番で行います。'],
+ ['承認','approval','#ipadViewApproval h1','欠席・利用変更、お迎え変更、一人帰り、LINE連携を確認。詳細はPCで詳細管理を使用し、本人・申請内容を確認します。'],
+ ['申し送り','handoff','#ipadOpenHandoff','新規登録から児童、分類、優先度、共有範囲、内容を入力。申し送りを登録する前に共有範囲を確認します。'],
+ ['安全','safety','#ipadOpenIncident','速報を登録から児童・種別・重要度・概要・対応を確認し入力。緊急時は現場の安全確保を優先します。'],
+ ['定員','capacity','#ipadViewCapacity h1','今後の日別定員・長期休暇申請を確認。定員調整はPCで利用調整を使用します。'],
+ ['警告','notifications','#ipadViewNotifications h1','未完了の運用警告と通知キューを確認。「今すぐ自動確認」は権限と必要性を確認して本番でのみ実行します。'],
+ ['困ったとき・FAQ','today','.ipad-tabs [data-view="today"]','表示が古い場合は再読込。権限エラーは管理者へ相談。PCの詳細管理が必要な操作は管理者PCへ移動します。']]},
+ staff:{name:'職員スマホ',page:'staff.html',app:'staffApp',topics:[
+ ['ログイン・当日確認','','#staffReload','施設コード・職員コード・管理コードを確認してログイン。本日の児童・アレルギー・お迎え方法・警告を確認します。'],
+ ['本日の児童・入退室','','#staffFilter','状態を絞り込み、児童を選択。入室・お迎え待ち・退室の状態を本人と照合し、正しい状態を登録。登録後に一覧で確認します。'],
+ ['申し送り','','#openHandoffForm','新規登録から児童、分類、優先度、公開範囲、内容（必須）を入力。申し送りを登録後、一覧で確認します。'],
+ ['事故・ヒヤリハット','','#openIncidentForm','入力するから児童、種別、重要度、発生場所、概要・対応（必須）を入力。速報を登録後、管理者に必要な連絡を行います。'],
+ ['困ったとき・FAQ','','#staffReload','表示が古い場合は更新。お迎え者が一致しない場合は安易に退室させず施設ルールに従います。操作権限や通信エラーは管理者へ確認します。']]},
+ guardian:{name:'保護者',page:'member.html',app:'portal',topics:[
+ ['ログイン・児童の利用予定','','#reload','承認済みLINE連携と登録電話番号で本人確認。「児童・利用予定」で利用日、退室時刻・方法を確認します。公開DEMOは架空の保護者体験です。'],
+ ['欠席・利用変更','','#changeType','児童・対象日・申請内容を選択し、必要な時刻・退室方法・理由を入力。「申請を送信」後は申請履歴で状態を確認します。'],
+ ['お迎え変更','','#pickupMethod','児童・対象日・退室時刻・お迎え方法を入力。代理お迎えは登録済みの人を選択し、「お迎え変更を申請」後に承認状態を確認します。'],
+ ['一人帰り許可申請','','#soloTime','児童・開始日・終了日・許可曜日・帰宅開始時刻・経路・緊急時の対応を確認し許可申請。施設の承認を待ちます。'],
+ ['長期休暇利用申請','','#holidayPeriod','児童・対象期間・利用希望日・登所／退所予定・退室方法を選択し申請。空き状況と申請結果を確認します。'],
+ ['施設からのお知らせ','','section:has(#announcements) h2','施設からのお知らせを確認。個別の緊急連絡は施設指定の方法を優先します。'],
+ ['申請履歴','','section:has(#history) h2','送信した申請の状態を確認します。承認前に変更が確定したと判断せず、不明な場合は施設へ連絡します。'],
+ ['施設へ連絡','','#messageSubject','児童または施設全体を選び件名と連絡内容を入力。「施設へ送信」後は表示結果を確認します。'],
+ ['困ったとき・FAQ','','#reload','ログインできないときはLINE連携承認・登録電話番号を施設へ確認。申請期限や取消の扱いは施設へ相談し、送信エラー時は履歴を確認します。']]}
+};
+
+</script><script>
+try {
+(()=>{'use strict';const data=window.GAKUDO_SUPPORT;const print=true;let role=new URLSearchParams(location.search).get('role');if(!Object.hasOwn(data,role))role='owner';let ix=0,mode='quick';const $=s=>document.querySelector(s);function el(tag,text){const e=document.createElement(tag);e.textContent=text;return e}function render(){const r=data[role];$('#roles').replaceChildren(...Object.entries(data).map(([k,v])=>{const b=el('button','');b.setAttribute('aria-pressed',String(k===role));b.append(el('b',v.name),el('small',`${v.topics.length}項目`));b.onclick=()=>{role=k;ix=0;render()};return b}));$('#training-link').href='training-'+role+'.html';$('#back-link').href=r.page;const c=$('#content');c.replaceChildren();if(print){$('#quick').setAttribute('aria-pressed',String(mode==='quick'));$('#detail').setAttribute('aria-pressed',String(mode==='detail'));c.className='paper '+mode;c.append(el('h2',r.name+'｜'+(mode==='quick'?'かんたん操作マニュアル':'詳細操作マニュアル')),el('p','DPRO GAKUDO｜閲覧体験で保存・送信は行えません。実運用では施設の権限・運用規則に従ってください。'));const topics=mode==='quick'?r.topics.filter((_,i)=>i<5||i===r.topics.length-1):r.topics;topics.forEach((t,i)=>{const a=el('article','');a.append(el('h3',`${i+1}. ${t[0]}`),el('p',t[3]));c.append(a)});return;}const toc=$('#toc'),sel=$('#topic-select');toc.replaceChildren();sel.replaceChildren();r.topics.forEach((t,i)=>{const b=el('button',t[0]);b.setAttribute('aria-pressed',String(i===ix));b.onclick=()=>{ix=i;render()};toc.append(b);const o=el('option',t[0]);o.value=String(i);sel.append(o)});sel.value=String(ix);const t=r.topics[ix];c.append(el('h2',t[0]),el('p','対象役割：'+r.name),el('h3','操作手順・確認事項'));const list=el('ol','');t[3].split('。').filter(Boolean).forEach(s=>list.append(el('li',s+'。')));c.append(list,el('p','注意：公開閲覧体験では登録・保存・承認・送信は行えません。実際の業務は認証後、施設の運用ルールと権限に従います。'));}$('#close-tab').onclick=()=>{window.close();$('#close-note').textContent='閉じない場合は、ブラウザで元のタブに切り替えてください。'};if(print){$('#quick').onclick=()=>{mode='quick';render()};$('#detail').onclick=()=>{mode='detail';render()};$('#print').onclick=()=>window.print()}else $('#topic-select').onchange=e=>{ix=Number(e.target.value);render()};render()})();
+
+} catch (error) { document.getElementById("content").textContent="マニュアルを表示できませんでした。ページを再読み込みしてください。"; console.error(error); }
+</script></body></html>
