@@ -1,0 +1,108 @@
+name: GAKUDO R13C isolated browser QA
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/gakudo-r13c-support-qa.yml'
+      - 'tutorial.js'
+      - 'tutorial.css'
+      - 'support-*'
+      - 'training-*'
+permissions:
+  contents: read
+jobs:
+  isolated-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser and PDF QA dependencies
+        run: |
+          pip install playwright pymupdf
+          python -m playwright install --with-deps chromium
+      - name: Syntax check and isolated Chromium QA
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in *.js; do node --check "$f"; done
+          mkdir -p qa-r13c-evidence
+          python -m http.server 8765 --bind 127.0.0.1 >qa-r13c-evidence/server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          sleep 1
+          echo "$GITHUB_SHA" > qa-r13c-evidence/commit.txt
+          cat > /tmp/gakudo-r13c-qa.py <<'PYTEST'
+          from playwright.sync_api import sync_playwright
+          from pathlib import Path
+          import fitz,json,os,sys
+          out=Path('qa-r13c-evidence');out.mkdir(exist_ok=True);failed=0;base='http://127.0.0.1:8765/'
+          with sync_playwright() as p:
+           b=p.chromium.launch(args=['--no-sandbox']);
+           for w in [1440,768,390,320]:
+            for role in ['owner','owner_ipad','staff','guardian']:
+             c=b.new_context(viewport={'width':w,'height':900 if w>=768 else 640},is_mobile=w<768,has_touch=w<768,device_scale_factor=1);external=[];errors=[]
+             c.route('**/*',lambda r:r.continue_() if r.request.url.startswith(base) else (external.append(r.request.url),r.abort()))
+             pg=c.new_page();pg.set_default_timeout(5000);pg.on('pageerror',lambda e:errors.append(str(e)))
+             try:
+              live={'owner':'owner.html','owner_ipad':'owner-ipad.html','staff':'staff.html','guardian':'member.html'}[role]
+              liveapp={'owner':'ownerApp','owner_ipad':'ipadApp','staff':'staffApp','guardian':'portal'}[role]
+              livepage=c.new_page();livepage.goto(base+live);livepage.wait_for_function("!!document.querySelector('.gakudo-support-entry')")
+              assert livepage.locator('.gakudo-support-entry').count()==1
+              assert not livepage.locator('.gakudo-support-entry').is_visible(), 'login boundary unexpectedly visible'
+              livepage.evaluate("id=>document.getElementById(id).classList.remove('hidden')",liveapp)
+              livepage.locator('.gakudo-support-entry').click();assert livepage.locator('dialog[open] .gakudo-support-card').count()==3
+              assert livepage.locator('dialog[open] .green').get_attribute('href')=='training-'+role+'.html?start=1'
+              livepage.keyboard.press('Escape');livepage.close()
+              # LIFF SDK is blocked on the real member page; do not classify it as a training request.
+              external.clear()
+              pg.goto(base+'training-'+role+'.html');pg.wait_for_selector('.gakudo-support-entry');assert pg.locator('.gakudo-support-entry').count()==1
+              pg.locator('.gakudo-support-entry').click();pg.wait_for_selector('dialog[open]');assert pg.locator('.gakudo-support-card').count()==3
+              cols=pg.locator('.gakudo-support-grid').evaluate('(e)=>getComputedStyle(e).gridTemplateColumns.split(" ").length');assert cols==(1 if w<650 else 3),cols
+              pg.screenshot(path=str(out/f'{role}-{w}-popup.png'))
+              with pg.expect_popup() as pop: pg.locator('.gakudo-support-card.blue').click()
+              g=pop.value;g.wait_for_selector('#roles button');assert g.locator('#roles button[aria-pressed=true]').inner_text().splitlines()[0]=={'owner':'管理者PC','owner_ipad':'管理者iPad','staff':'職員スマホ','guardian':'保護者'}[role]
+              n=g.locator('#toc button').count()
+              for i in range(n):
+               if w<650:g.locator('#topic-select').select_option(str(i))
+               else:g.locator('#toc button').nth(i).click()
+              g.close()
+              with pg.expect_popup() as pop:pg.locator('.gakudo-support-card.yellow').click()
+              pr=pop.value;pr.wait_for_selector('#print');assert pr.locator('#roles button[aria-pressed=true]').count()==1
+              if w==1440:
+               for mode in ['quick','detail']:
+                pr.locator('#'+mode).click();pr.evaluate('window.print=()=>window.__printed=(window.__printed||0)+1');pr.locator('#print').click();assert pr.evaluate('window.__printed')==(1 if mode=='quick' else 2)
+                pdf=out/f'{role}-{mode}.pdf';pr.pdf(path=str(pdf),prefer_css_page_size=True);d=fitz.open(pdf);assert len(d)==1 if mode=='quick' else len(d)>=1;assert all(abs(x.rect.width-595)<3 and abs(x.rect.height-842)<3 and x.get_text().strip() for x in d);print(json.dumps({'pdf':pdf.name,'pages':len(d),'status':'PASS'}),flush=True);d.close()
+              pr.close();pg.keyboard.press('Escape');assert not pg.locator('dialog[open]').count()
+              pg.locator('.gakudo-support-entry').click();pg.locator('[data-start]').click();pg.wait_for_selector('.gakudo-training-card');issues=[]
+              # Actual pointer drag in browser, with CDP touch input on mobile widths.
+              handle=pg.locator('.gakudo-training-card header').bounding_box();x=handle['x']+handle['width']/2;y=handle['y']+handle['height']/2
+              if w<768:
+               session=c.new_cdp_session(pg);session.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':x,'y':y}]});session.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':[{'x':x+5,'y':y+20}]});session.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+              else:
+               pg.mouse.move(x,y);pg.mouse.down();pg.mouse.move(x+15,y+20,steps=5);pg.mouse.up()
+              pg.screenshot(path=str(out/f'{role}-{w}-tutorial.png'))
+              for i in range(n):
+               state=pg.evaluate('''()=>{let c=document.querySelector('.gakudo-training-card'),h=document.querySelector('.gakudo-training-highlight'),a=c.getBoundingClientRect(),b=h.getBoundingClientRect();return {visible:getComputedStyle(h).display!=='none',overlap:Math.max(0,Math.min(a.right,b.right)-Math.max(a.left,b.left))*Math.max(0,Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)),inside:a.left>=0&&a.top>=0&&a.right<=innerWidth+1&&a.bottom<=innerHeight+1,title:c.querySelector('h3').innerText}}''')
+               if not state['visible'] or state['overlap']>0 or not state['inside']:issues.append(state)
+               pg.locator('[data-next]').click()
+              assert not pg.locator('.gakudo-training-card').count();assert not errors,errors;assert not external,external
+              print(json.dumps({'role':role,'width':w,'steps':n,'issues':issues,'status':'FAIL' if issues else 'PASS'},ensure_ascii=False),flush=True)
+              if issues:failed+=1
+             except Exception as e:
+              failed+=1;print(json.dumps({'role':role,'width':w,'status':'FAIL','error':str(e)},ensure_ascii=False),flush=True)
+             c.close()
+           b.close()
+          
+          sys.exit(1 if failed else 0)
+          PYTEST
+          python /tmp/gakudo-r13c-qa.py | tee qa-r13c-evidence/results.jsonl
+      - name: Preserve QA evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gakudo-r13c-qa-${{ github.sha }}
+          path: qa-r13c-evidence/
+          if-no-files-found: warn
