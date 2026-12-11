@@ -23,6 +23,8 @@ jobs:
         run: |
           pip install playwright pymupdf
           python -m playwright install --with-deps chromium
+          sudo apt-get update -qq
+          sudo apt-get install -y fonts-noto-cjk
       - name: Syntax check and isolated Chromium QA
         shell: bash
         run: |
@@ -37,7 +39,8 @@ jobs:
           cat > /tmp/gakudo-r13c-qa.py <<'PYTEST'
           from playwright.sync_api import sync_playwright
           from pathlib import Path
-          import fitz,json,os,sys
+          import pymupdf as fitz
+          import json,os,sys,traceback
           out=Path('qa-r13c-evidence');out.mkdir(exist_ok=True);failed=0;base='http://127.0.0.1:8765/'
           with sync_playwright() as p:
            b=p.chromium.launch(args=['--no-sandbox']);
@@ -50,11 +53,14 @@ jobs:
               live={'owner':'owner.html','owner_ipad':'owner-ipad.html','staff':'staff.html','guardian':'member.html'}[role]
               liveapp={'owner':'ownerApp','owner_ipad':'ipadApp','staff':'staffApp','guardian':'portal'}[role]
               livepage=c.new_page();livepage.goto(base+live);livepage.wait_for_function("!!document.querySelector('.gakudo-support-entry')")
-              assert livepage.locator('.gakudo-support-entry').count()==1
+              assert livepage.locator('.gakudo-support-entry').count()==1, 'live entry count'
               assert not livepage.locator('.gakudo-support-entry').is_visible(), 'login boundary unexpectedly visible'
               livepage.evaluate("id=>document.getElementById(id).classList.remove('hidden')",liveapp)
-              livepage.locator('.gakudo-support-entry').click();assert livepage.locator('dialog[open] .gakudo-support-card').count()==3
-              assert livepage.locator('dialog[open] .green').get_attribute('href')=='training-'+role+'.html?start=1'
+              livepage.locator('.gakudo-support-entry').click();assert livepage.locator('dialog[open] .gakudo-support-card').count()==3, 'live card count'
+              assert livepage.locator('dialog[open] .green').get_attribute('href')=='training-'+role+'.html?start=1', 'direct training href mismatch'
+              with livepage.expect_popup() as pop: livepage.locator('dialog[open] .green').click()
+              launched=pop.value;launched.wait_for_selector('.gakudo-training-card');assert launched.locator('.gakudo-training-card').count()==1, 'direct training did not start'
+              launched.close()
               livepage.keyboard.press('Escape');livepage.close()
               # LIFF SDK is blocked on the real member page; do not classify it as a training request.
               external.clear()
@@ -92,7 +98,10 @@ jobs:
               print(json.dumps({'role':role,'width':w,'steps':n,'issues':issues,'status':'FAIL' if issues else 'PASS'},ensure_ascii=False),flush=True)
               if issues:failed+=1
              except Exception as e:
-              failed+=1;print(json.dumps({'role':role,'width':w,'status':'FAIL','error':str(e)},ensure_ascii=False),flush=True)
+              failed+=1
+              try: pg.screenshot(path=str(out/f'{role}-{w}-failure.png'))
+              except Exception: pass
+              print(json.dumps({'role':role,'width':w,'status':'FAIL','error':repr(e),'traceback':traceback.format_exc()},ensure_ascii=False),flush=True)
              c.close()
            b.close()
           
