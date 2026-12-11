@@ -79,7 +79,10 @@ jobs:
               pr=pop.value;pr.wait_for_selector('#print');assert pr.locator('#roles button[aria-pressed=true]').count()==1
               if w==1440:
                for mode in ['quick','detail']:
-                pr.locator('#'+mode).click();pr.evaluate('window.print=()=>window.__printed=(window.__printed||0)+1');pr.locator('#print').click();assert pr.evaluate('window.__printed')==(1 if mode=='quick' else 2)
+                pr.locator('#'+mode).click();assert pr.locator('#'+mode).get_attribute('aria-pressed')=='true', 'print mode not selected: '+mode
+                pr.evaluate('() => { window.__printed=0; window.print=()=>{window.__printed+=1;}; }')
+                assert pr.evaluate('window.__printed')==0, 'print called before click: '+mode
+                pr.locator('#print').click();calls=pr.evaluate('window.__printed');assert calls==1, f'print call count {role}/{mode}: {calls}'
                 pdf=out/f'{role}-{mode}.pdf';pr.pdf(path=str(pdf),prefer_css_page_size=True);d=fitz.open(pdf);assert len(d)==1 if mode=='quick' else len(d)>=1;assert all(abs(x.rect.width-595)<3 and abs(x.rect.height-842)<3 and x.get_text().strip() for x in d);print(json.dumps({'pdf':pdf.name,'pages':len(d),'status':'PASS'}),flush=True);d.close()
               pr.close();pg.keyboard.press('Escape');assert not pg.locator('dialog[open]').count()
               pg.locator('.gakudo-support-entry').click();pg.locator('[data-start]').click();pg.wait_for_selector('.gakudo-training-card');issues=[]
