@@ -261,7 +261,16 @@ jobs:
                 with p.expect_popup() as pop:p.locator('dialog[open] .'+cls).click()
                 q=pop.value;q.wait_for_selector(selector);check('iPad authenticated support '+name,lambda:q.locator(selector).count()>0)
                 if name=='print':
-                 q.evaluate('window.__printed=0;window.print=()=>window.__printed++');q.locator('#print').click();check('iPad support print one call',lambda:q.evaluate('window.__printed')==1)
+                 def verify_ipad_print():
+                  q.wait_for_load_state('domcontentloaded')
+                  q.wait_for_function("() => typeof document.querySelector('#print')?.onclick === 'function' && document.querySelector('#roles button[aria-pressed=true] b')?.textContent === '管理者iPad' && document.querySelector('#content h2')?.textContent.includes('管理者iPad')")
+                  q.evaluate('() => { window.__printed=0; window.print=()=>{window.__printed+=1;}; }')
+                  before=q.evaluate('window.__printed');assert before==0, f'print calls before click: {before}'
+                  q.locator('#print').click()
+                  q.wait_for_timeout(150)
+                  calls=q.evaluate('window.__printed');assert calls==1, f'print calls after one click: {calls}'
+                  return {'role':'owner_ipad','before':before,'after':calls}
+                 check('iPad support print one call',verify_ipad_print)
                 q.close()
                p.keyboard.press('Escape')
               else:checks.append(dict(test='iPad support authenticated popup/links',status='NOT_RUN',detail='Inline host cannot resolve actual pathname; CI HTTP test required'))
