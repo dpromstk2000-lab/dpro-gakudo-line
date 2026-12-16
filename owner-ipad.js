@@ -336,7 +336,7 @@
 
   function updateClock() {
     const now = new Date();
-    $("#ipadTodayLabel").textContent = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", weekday: "short" }).format(now);
+    $("#ipadTodayLabel").textContent = new Intl.DateTimeFormat("ja-JP", { year: "numeric", month: "long", day: "numeric", weekday: "short" }).format(now);
     $("#ipadClock").textContent = new Intl.DateTimeFormat("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(now);
   }
 
