@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - '.github/workflows/gakudo-r13c-support-qa.yml'
+      - 'owner-ipad.js'
       - 'tutorial.js'
       - 'tutorial.css'
       - 'support-*'
@@ -117,4 +118,176 @@ jobs:
         with:
           name: gakudo-r13c-qa-${{ github.sha }}
           path: qa-r13c-evidence/
+          if-no-files-found: warn
+
+  ipad-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated browser dependencies
+        run: |
+          pip install playwright pillow beautifulsoup4
+          python -m playwright install --with-deps chromium
+          sudo apt-get update -qq
+          sudo apt-get install -y fonts-noto-cjk
+      - name: Test current checked-out source (mock auth and read-only fixtures)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in *.js; do node --check "$f"; done
+          mkdir -p qa-r3-evidence
+          echo "$GITHUB_SHA" > qa-r3-evidence/commit.txt
+          git hash-object owner-ipad.js > qa-r3-evidence/owner-ipad-blob.txt
+          cat > /tmp/gakudo-r3-regression.py <<'PYTEST_R3'
+          import json,datetime as dt, pathlib, re, hashlib, threading, functools, http.server
+          from playwright.sync_api import sync_playwright
+          from PIL import Image
+          import os,sys,traceback
+          src=pathlib.Path(os.environ.get('GAK_SRC','.')).resolve(); out=pathlib.Path(os.environ.get('GAK_OUT','qa-r3-evidence')).resolve();out.mkdir(parents=True,exist_ok=True)
+          local=os.environ.get('GAK_INLINE')=='1';original=os.environ.get('GAK_BEFORE')=='1'
+          class H(http.server.SimpleHTTPRequestHandler):
+           def log_message(self,*a):pass
+          srv=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(H,directory=src));threading.Thread(target=srv.serve_forever,daemon=True).start();base=f'http://127.0.0.1:{srv.server_port}/'
+          today=dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date(); day=lambda i=0:(today+dt.timedelta(days=i)).isoformat(); now=day()+'T06:30:00Z'
+          # Existing common-r1 and r1b mock states / summary / capacity adapted to clearly fictional labels; additional fields derive from current render code.
+          children=[]
+          for i,state in enumerate(['planned','overdue_arrival','arrived','pickup_waiting','overdue_departure','departed','absent']):
+           c=dict(id=f'qa-{i}',fullName=f'QA児童{chr(65+i)}',grade=i%3+1,currentState=state,hasAllergy=i==2,departureMethod='authorized_pickup' if i==2 else 'solo_return' if i==3 else 'guardian_pickup',overdueArrival=i==1,overdueDeparture=i==4,childCode=f'QA-{i+1:02d}',schoolName='架空小学校',enrollmentStatus='active',expectedArrivalTime='15:00',expectedDepartureTime='18:00',guardians=[dict(fullName='QA保護者',relationship='母')],authorizedPickupCount=1,soloReturnPermissionActive=i==3,version=1)
+           if i==2:c.update(pickup={'person':{'id':'qa-pickup','fullName':'QA代理者','relationship':'祖母'}},allergies=[dict(allergen='卵',severity='注意',avoidanceInstruction='施設の個別ルールを確認')],guardianNote='本日は登録済みの代理者がお迎え',dailyCheck=dict(snackStatus='allergy_alternative',homeworkStatus='completed',healthStatus='normal',moodStatus='元気',guardianShareStatus='internal_only'))
+           children.append(c)
+          summary=dict(total=7,planned=1,overdueArrival=1,arrived=1,pickupWaiting=1,overdueDeparture=1,departed=1,absent=1,pendingLineLinks=0,pendingAbsenceChanges=1,pendingPickupChanges=1,pendingSoloReturns=1,openIncidents=1,allergyWarnings=1,activeChildren=7,activeGuardians=7,activeStaff=1,openHandoffs=1)
+          facility=dict(facilityName='架空QA学童クラブ',facilityCode='dpro_gakudo_demo',environment='demo',version=1,shortName='QA学童',operatorName='架空QA法人',postalCode='',address='',phone='',email='',capacityRegular=40,capacityLongHoliday=30,openingTime='08:00',schoolDayOpeningTime='14:00',closingTime='19:00')
+          staff=dict(displayName='QA管理者',staffCode='QA',role='manager',id='qa-staff',isActive=True,permissions={k:True for k in ['canManageChildren','canApproveGuardians','canApprovePickup','canViewHealthData','canManageStaff','canManageFacility','canViewAuditLogs']})
+          req=lambda i,**kw:dict(id='qa-r'+str(i),childName=children[i]['fullName'],guardianName='QA保護者',targetDate=day(1),status='pending',submittedAt=now,**kw)
+          a=req(2,requestType='absence',reason='架空：家庭の予定');a['targetDate']=day(2);b=req(2,newDepartureMethod='authorized_pickup',newDepartureTime='17:30',newPickupPersonName='QA代理者',reason='架空：祖母がお迎え');c=req(3,validFrom=day(1),validTo=day(30),defaultDepartureTime='17:00',routeNote='架空：施設と確認した経路')
+          requests=dict(ok=True,absenceChanges=[a],pickupChanges=[b],soloReturns=[c]); handoffs=[dict(id='qa-h',childName='QA児童C',content='架空：代理お迎えの本人確認を引継ぎ',priority='high',status='open')]; incidents=[dict(id='qa-i',childName='QA児童A',incidentType='near_miss',severity='medium',summary='架空：遊具付近の安全確認',immediateAction='周囲を確認し職員間で共有',occurredAt=now,status='open')]
+          period=dict(id='qa-period',periodName='冬休み（架空）',periodType='winter',startDate=day(8),endDate=day(12),capacity=30,applicationCount=1,status='open',canApply=True,defaultOpeningTime='08:00',defaultClosingTime='19:00')
+          app=dict(id='qa-app',childName='QA児童C',guardianName='QA保護者',periodName=period['periodName'],requestedDates=[day(8),day(9),day(10)],status='pending',guardianNote='架空：3日間の利用希望',approvedDates=[],waitlistedDates=[])
+          notify=dict(ok=True,summary=dict(openAlerts=1,heldJobs=1),alerts=[dict(id='qa-alert',title='入室予定時刻の確認',alertType='arrival_overdue',severity='warning',status='open',childName='QA児童B',body='架空：入室状況を確認してください',createdAt=now)],jobs=[dict(id='qa-job',title='入室通知（架空）',eventType='arrival_notice',status='held',recipientName='QA保護者',body='架空の通知内容',holdReason='隔離・送信なし',createdAt=now)],runs=[])
+          memberChild=dict(children[2],pickupPeople=[dict(id='qa-pickup',fullName='QA代理者',relationship='祖母')],plans=[dict(date=day(i),status='confirmed',departureTime='18:00',departureMethod='authorized_pickup' if i==0 else 'guardian_pickup',**({'pickupPerson':{'fullName':'QA代理者'}} if i==0 else {})) for i in range(3)])
+          responses={'/owner/login':{'ok':True,'token':'mock-owner-token'},'/staff/login':{'ok':True,'token':'mock-staff-token'},'/member/login':{'ok':True,'token':'mock-member-token'},'/admin/dashboard':dict(ok=True,summary=summary,staff=staff,facility=facility,attendance=dict(children=children,handoffs=handoffs),pendingRequests=[dict(a,kind='absence'),dict(b,kind='pickup'),dict(c,kind='solo')],incidents=incidents),'/admin/requests':requests,'/staff/families':dict(ok=True,children=children),'/admin/line-link-requests':dict(ok=True,requests=[]),'/admin/staff':dict(ok=True,staff=[staff]),'/admin/notifications':notify,'/admin/facility-settings':dict(ok=True,facility=facility,canEdit=True,safety=dict(lineLinkApprovalRequired=True,pickupChangeApprovalRequired=True,soloReturnApprovalRequired=True,guardianNoticeEnabled=False,arrivalNoticeEnabled=False,departureNoticeEnabled=False)), '/admin/audit-logs':dict(ok=True,logs=[dict(action=act,createdAt=now,actorId='QA職員',entityType='mock',entityId='qa-'+str(i)) for i,act in enumerate(['attendance.arrived','pickup.review','child.update','facility.settings.read'])]),'/staff/today':dict(ok=True,summary=summary,staff=dict(staff,displayName='QA職員'),facility=facility,children=children,handoffs=handoffs),'/member/portal':dict(ok=True,auth=dict(guardianName='QA保護者'),children=[memberChild],announcements=[dict(category='施設案内',title='冬休み利用について（架空）',body='希望日を確認し、受付期間内に申請してください。')],requests=requests,messages=[dict(direction='guardian_to_facility',subject='お迎え連絡（架空）',body='本日は代理者がお迎えします。')]),'/member/holiday':dict(ok=True,children=[memberChild],periods=[period],availability=[dict(date=day(8+i),availability=['open','limited','full','closed','open'][i],remaining=2) for i in range(5)],applications=[app]),'/admin/system-check':dict(ok=True)}
+          for ch in children: responses['/staff/children/'+ch['id']]=dict(ok=True,child=ch,guardians=ch['guardians'],authorizedPickupPeople=[dict(fullName='QA代理者',relationship='祖母')],siblings=[dict(fullName='QA児童D',grade=1)] if ch['id']=='qa-2' else [],soloReturnPermissions=[dict(status='approved',validFrom=day(),validTo=day(30))] if ch['id']=='qa-3' else [],allergyWarnings=ch.get('allergies',[]))
+          from urllib.parse import urlparse,parse_qs
+          log=[]; records=[]; failures=[]
+          def route(r):
+           q=r.request;u=urlparse(q.url);path=u.path
+           if q.url.startswith(base):
+            import mimetypes
+            f=src/path.lstrip('/')
+            return r.fulfill(status=200,content_type=mimetypes.guess_type(str(f))[0] or 'text/plain',body=f.read_bytes()) if f.is_file() else r.fulfill(status=404,body='Not found')
+           if u.hostname!='dpro-gakudo-line-api.dpromstk2000.workers.dev':log.append(['BLOCK',q.method,u.hostname,path]);return r.abort()
+           headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}
+           if q.method=='OPTIONS':return r.fulfill(status=204,headers=headers)
+           if q.method!='GET' and not(q.method=='POST' and path in ['/owner/login','/staff/login','/member/login','/auth/logout','/member/logout']):log.append(['BLOCK_WRITE',q.method,path]);return r.abort()
+           res=responses.get(path)
+           if path=='/admin/holiday-capacity':
+            qs=parse_qs(u.query); d=dt.date.fromisoformat(qs.get('from',[day()])[0]);end=dt.date.fromisoformat(qs.get('to',[day(60)])[0]);days=[]
+            while d<=end and len(days)<185:
+             i=(d-today).days;cap=30 if 8<=i<=12 else 40; reserved=cap if i==10 else 4 if i<0 else 18+i%5;days.append(dict(date=d.isoformat(),reservedCount=reserved,capacity=cap,remaining=cap-reserved,waitlistCount=1 if i==10 else 0,closed=i==11));d+=dt.timedelta(days=1)
+            res=dict(ok=True,summary=dict(openPeriods=1,pendingApplications=1,daysFull=1,daysClosed=1,enrollmentWaiting=1),capacityDays=days,periods=[period],applications=[app],waitingList=[dict(id='qa-w',childName='QA児童G',desiredWeekdays=[1,3],priority=1,status='waiting')])
+           if res is None:log.append(['UNMATCHED',q.method,path]);return r.abort()
+           log.append(['MOCK',q.method,path]);return r.fulfill(status=200,headers=headers,content_type='application/json',body=json.dumps(res,ensure_ascii=False))
+          def cap(p,name,sel=None,role='',desc=''):
+           try:
+            p.wait_for_timeout(180);target=p.locator(sel).first if sel else None
+            if target:
+             target.wait_for(state='visible',timeout=2500);target.evaluate("el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})");p.wait_for_timeout(180);target.screenshot(path=str(out/(name+'.png')),timeout=4000)
+            else:p.screenshot(path=str(out/(name+'.png')))
+            if name=='p12':
+             path=out/(name+'.png');Image.open(path).crop((0,560,430,1420)).save(path);sel='viewport crop x=0,y=560,w=430,h=860';desc='当日集計・児童一覧（表示部分）'
+            im=Image.open(out/(name+'.png'));assert im.width>200 and im.height>80
+            records.append(dict(name=name,role=role,selector=sel,description=desc,dimensions=im.size,url=role,sha256=hashlib.sha256((out/(name+'.png')).read_bytes()).hexdigest()))
+           except Exception as e: failures.append([name,str(e)[:350]])
+          def select(p,sel,v):p.locator(sel).select_option(v)
+          def fill(p,sel,v):p.locator(sel).fill(v)
+
+          summary['pendingLineLinks']=2
+          responses['/admin/line-link-requests']['requests']=[dict(id='qa-line1',guardianNameInput='QA保護者A',phoneInput='（架空番号）',childNameInput='QA児童A',status='pending',matchedGuardian=dict(id='qa-guardian',fullName='QA保護者A',phoneMatches=True,identityVerified=True)),dict(id='qa-line2',guardianNameInput='QA保護者B',phoneInput='（架空番号）',childNameInput='QA児童B',status='pending',matchedGuardian=dict(id='qa-guardian2',fullName='QA保護者B',phoneMatches=False,identityVerified=False))]
+          responses['/admin/facility-settings']['safety'].update(overdueAlertMinutes=15,unenteredAlertMinutes=30,unattendedDepartureBlock=True,allergyWarningEnabled=True,productionGuard=True,lineDeliveryEnabled=False,demoDeliveryMode='hold')
+          responses['/admin/system-check']=dict(ok=True,fixture='架空QA・実API未接続',dbOk=True,authOk=True,familyOk=True,guardianOk=True,attendanceOk=True,ownerOk=True,notificationOk=True,demoPrepared=True,productionGuardOk=True)
+          responses['/auth/logout']=responses['/member/logout']=dict(ok=True)
+          checks=[]
+          def check(name,fn):
+           try:
+            result=fn();assert result is not False;checks.append(dict(test=name,status='PASS',detail=result if isinstance(result,(str,list,dict,int)) else ''))
+           except Exception as e:checks.append(dict(test=name,status='FAIL',detail=str(e)[:500]));print('FAIL',name,str(e)[:200],flush=True)
+          def visible(p,sel):return p.locator(sel).first.is_visible()
+          def view(p,role,v):
+           prefix='.ipad-tabs' if role=='iPad' else '.owner-nav';p.locator(f'{prefix} [data-view="{v}"]').click();p.wait_for_timeout(180);return visible(p,('#ipadView' if role=='iPad' else '#view')+v[0].upper()+v[1:])
+          def inline(p,file):
+           from bs4 import BeautifulSoup
+           soup=BeautifulSoup((src/file).read_text(),'html.parser');deferred=[]
+           for el in soup.select('link[rel=stylesheet][href]'):
+            f=src/el['href'].split('?')[0];style=soup.new_tag('style');style.string=f.read_text();el.replace_with(style)
+           for el in soup.select('script[src]'):
+            url=el['src'];f=src/url.split('?')[0]
+            if url.startswith('https:'):el.decompose();continue
+            code=soup.new_tag('script');code.string=f.read_text()
+            if el.has_attr('defer'):deferred.append(code);el.decompose()
+            else:el.replace_with(code)
+           for el in deferred:soup.body.append(el)
+           # Transport-only fixture: no application logic changes; deny all writes except mock auth.
+           script=soup.new_tag('script');script.string="""(()=>{const data=new Map();Object.defineProperty(window,'localStorage',{value:{getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,String(v)),removeItem:k=>data.delete(k)}});const responses="""+json.dumps(responses,ensure_ascii=False)+""";const period="""+json.dumps(period,ensure_ascii=False)+""";const app="""+json.dumps(app,ensure_ascii=False)+""";const today="""+json.dumps(day())+""";window.__mocklog=[];window.fetch=async(input,init={})=>{const u=new URL(typeof input==='string'?input:input.url,location.href),m=(init.method||'GET').toUpperCase(),path=u.pathname;window.__mocklog.push([m,path]);if(u.hostname!=='dpro-gakudo-line-api.dpromstk2000.workers.dev'||(m!=='GET'&&!(m==='POST'&&['/owner/login','/staff/login','/member/login','/auth/logout','/member/logout'].includes(path))))throw Error('BLOCKED external or write');let data=responses[path];if(path==='/admin/holiday-capacity'){let a=u.searchParams.get('from')||today,b=u.searchParams.get('to')||today,days=[];for(let d=new Date(a+'T00:00:00Z');d<=new Date(b+'T00:00:00Z')&&days.length<185;d.setUTCDate(d.getUTCDate()+1)){let date=d.toISOString().slice(0,10),i=Math.round((d-new Date(today+'T00:00:00Z'))/86400000),capacity=i>=8&&i<=12?30:40,reservedCount=i===10?capacity:18+((i%5)+5)%5;days.push({date,capacity,reservedCount,remaining:capacity-reservedCount,waitlistCount:i===10?1:0,closed:i===11});}data={ok:true,summary:{openPeriods:1,pendingApplications:1,daysFull:1,daysClosed:1,enrollmentWaiting:1},capacityDays:days,periods:[period],applications:[app],waitingList:[{id:'qa-w',childName:'QA児童G',desiredWeekdays:[1,3],priority:1,status:'waiting'}]};}if(!data)throw Error('UNMATCHED '+path);return new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});};})();""";soup.head.insert(0,script);p.set_content(str(soup),wait_until='load')
+          with sync_playwright() as pw:
+           browser=pw.chromium.launch(**({'executable_path':'/usr/bin/chromium'} if local else {}),args=['--no-sandbox'])
+           roles=[('iPad','owner-ipad.html','#ipadDemoLogin','#ipadApp',1024,900)] if original else [('iPad','owner-ipad.html','#ipadDemoLogin','#ipadApp',1024,900),('PC','owner.html','#ownerDemoLogin','#ownerApp',1200,950),('staff','staff.html','#staffDemoLogin','#staffApp',430,900),('guardian','member.html','#demoLogin','#portal',430,900)]
+           for role,file,login,appsel,w,h in roles:
+            ctx=browser.new_context(viewport={'width':w,'height':h},timezone_id='Asia/Tokyo',locale='ja-JP',device_scale_factor=1,service_workers='block');ctx.route('**/*',(lambda r:r.abort()) if local else route);p=ctx.new_page();errors=[];p.on('pageerror',lambda e:errors.append(str(e)));p.set_default_timeout(5000)
+            try:
+             if local:inline(p,file)
+             else:p.goto(base+file,wait_until='load')
+             p.locator(login).click();p.locator(appsel).wait_for(state='visible',timeout=10000);p.wait_for_timeout(250)
+             if original:
+              status=p.locator('#ipadStatus').inner_text();print('BEFORE',status,'CLOCK',p.locator('#ipadClock').inner_text());check('before reproduces caught exception',lambda:bool(re.search(r'Invalid option|dateStyle|weekday|Can.t set option',status,re.I)) and not p.locator('#ipadClock').inner_text());cap(p,'before-clock-error',role=role,desc='修正前エラー（非掲載）')
+             elif role=='iPad':
+              check('iPad mock login success',lambda: '開きました' in p.locator('#ipadStatus').inner_text() and not visible(p,'#ipadLogin'))
+              date=p.locator('#ipadTodayLabel').inner_text();check('iPad date with weekday',lambda:bool(re.search(r'\d{4}年\d+月\d+日.*[月火水木金土日]',date)))
+              clocks=[p.locator('#ipadClock').inner_text()]
+              for _ in range(3):p.wait_for_timeout(1150);clocks.append(p.locator('#ipadClock').inner_text())
+              check('iPad clock 3 successive updates',lambda:clocks if len(set(clocks))==4 and all(re.fullmatch(r'\d{2}:\d{2}:\d{2}',c) for c in clocks) else False)
+              check('iPad initial summary',lambda:p.locator('#ipadSummary .ipad-summary-card').count()==12 and 'QA児童' in p.locator('#ipadAlertChildren').inner_text());cap(p,'ipad-today',role=role,desc='今日・集計・時計')
+              for v,sel,expected,n,desc in [('attendance','#ipadChildGrid','QA児童','ipad-attendance','入退室'),('approval','#ipadPickupRequests','QA児童','ipad-approval','承認一覧'),('handoff','#ipadViewHandoff','QA児童','ipad-handoff','申し送り'),('safety','#ipadViewSafety','QA児童','ipad-safety','事故・ヒヤリハット'),('capacity','#ipadCapacityDays','残り','ipad-capacity','日別定員'),('notifications','#ipadViewNotifications','架空','ipad-notifications','通知・警告')]:
+               check('iPad tab '+v,lambda v=v,sel=sel,expected=expected:view(p,role,v) and expected in p.locator(sel).inner_text());cap(p,n,role=role,desc=desc)
+              view(p,role,'attendance');p.locator('#ipadAttendanceFilter').select_option('alert');check('iPad attendance alert filter',lambda:p.locator('#ipadChildGrid .ipad-child-card').count()==3);p.locator('#ipadAttendanceFilter').select_option('all');check('iPad filter restore',lambda:p.locator('#ipadChildGrid .ipad-child-card').count()==7)
+              view(p,role,'approval');check('iPad 3 request types displayed',lambda:all(p.locator(sel+' .ipad-request-card').count()==1 for sel in ['#ipadAbsenceRequests','#ipadPickupRequests','#ipadSoloRequests']));check('iPad LINE identity rule (display)',lambda:p.locator('#ipadLineRequests [data-decision=approved]').count()==1 and p.locator('#ipadLineRequests [data-decision=rejected]').count()==2);cap(p,'ipad-line','#ipadLineRequests',role,'LINE連携の本人照合')
+              view(p,role,'today');p.locator('#ipadReload').click();p.wait_for_timeout(300);check('iPad refresh',lambda:'最新情報に更新' in p.locator('#ipadStatus').inner_text());p.locator('#ipadLogout').click();p.locator('#ipadLogin').wait_for(state='visible');check('iPad logout token cleared',lambda:p.evaluate('GakudoApp.getOwnerToken()')=='');frozen=p.locator('#ipadClock').text_content();p.wait_for_timeout(1300);check('iPad timer stops after logout',lambda:p.locator('#ipadClock').text_content()==frozen);p.locator(login).click();p.locator(appsel).wait_for(state='visible');p.wait_for_timeout(250);check('iPad relogin',lambda:'開きました' in p.locator('#ipadStatus').inner_text());c0=p.locator('#ipadClock').text_content();p.wait_for_timeout(1250);check('iPad timer restarts',lambda:p.locator('#ipadClock').text_content()!=c0)
+              if not local:
+               check('iPad authenticated support single entry',lambda:p.locator('.gakudo-support-entry').count()==1 and p.locator('.gakudo-support-entry').is_visible());p.locator('.gakudo-support-entry').click();check('iPad authenticated support 3 cards',lambda:p.locator('dialog[open] .gakudo-support-card').count()==3);check('iPad support role links',lambda:'role=owner_ipad' in p.locator('dialog[open] .blue').get_attribute('href') and 'training-owner_ipad.html?start=1'==p.locator('dialog[open] .green').get_attribute('href') and 'role=owner_ipad' in p.locator('dialog[open] .yellow').get_attribute('href'))
+               for name,cls,selector in [('guide','blue','#roles button[aria-pressed=true]'),('training','green','.gakudo-training-card'),('print','yellow','#print')]:
+                with p.expect_popup() as pop:p.locator('dialog[open] .'+cls).click()
+                q=pop.value;q.wait_for_selector(selector);check('iPad authenticated support '+name,lambda:q.locator(selector).count()>0)
+                if name=='print':
+                 q.evaluate('window.__printed=0;window.print=()=>window.__printed++');q.locator('#print').click();check('iPad support print one call',lambda:q.evaluate('window.__printed')==1)
+                q.close()
+               p.keyboard.press('Escape')
+              else:checks.append(dict(test='iPad support authenticated popup/links',status='NOT_RUN',detail='Inline host cannot resolve actual pathname; CI HTTP test required'))
+             elif role=='PC':
+              check('PC login dashboard',lambda:visible(p,'#viewDashboard') and 'QA児童' in p.locator('#viewDashboard').inner_text());view(p,role,'calendar');check('PC calendar',lambda:visible(p,'#gakudoMainCalendar'));view(p,role,'requests');check('PC approvals',lambda:'QA児童' in p.locator('#viewRequests').inner_text());view(p,role,'line');check('PC LINE identity rule (display)',lambda:p.locator('#lineRequests [data-decision=approved]').count()==1 and p.locator('#lineRequests [data-decision=rejected]').count()==2);cap(p,'pc-line','#viewLine',role,'LINE連携承認一覧');view(p,role,'facility');p.wait_for_function('document.querySelector("#gfs-facilityName").value.includes("QA")');check('PC facility safety read-only display',lambda:p.locator('#gfsSafety .gfs-safety-item').count()==13);cap(p,'pc-safety','#gfsSafety',role,'安全設定・通知条件（確認専用）');view(p,role,'system');p.locator('#runSystemCheck').click();p.wait_for_function('document.querySelector("#systemResult").textContent.includes("架空QA")');check('PC system-check mock response display',lambda:'実API未接続' in p.locator('#systemResult').inner_text());cap(p,'pc-system','#viewSystem',role,'SYSTEM CHECK・模擬検査結果')
+             elif role=='staff':
+              check('staff login and children',lambda:p.locator('.staff-child-card').count()==7);p.locator('.detail-btn[data-id="qa-2"]').click();check('staff daily check detail',lambda:visible(p,'#dailyCheckForm'));p.locator('#childDialog').press('Escape');p.locator('#openHandoffForm').click();check('staff handoff form',lambda:visible(p,'#handoffForm'))
+             elif role=='guardian':
+              check('guardian login and plans',lambda:'QA児童' in p.locator('#children').inner_text());p.locator('#pickupMethod').select_option('authorized_pickup');check('guardian registered pickup input',lambda:visible(p,'#pickupPerson'));check('guardian holiday form',lambda:visible(p,'#holidayForm') and p.locator('#holidayDates input').count()>0)
+             if not original:check(role+' no uncaught errors',lambda:not errors)
+            except Exception as e:checks.append(dict(test=role+' flow',status='FAIL',detail=str(e)[:600]));print('FLOW ERROR',role,e,flush=True)
+            if local:
+             try:log.extend([[role,*x] for x in p.evaluate('window.__mocklog||[]')])
+             except:pass
+            ctx.close()
+           browser.close()
+          if not local and not original:
+           check('all business writes blocked / no write attempts',lambda:not any(x[0]=='BLOCK_WRITE' for x in log))
+           check('no unmatched API requests',lambda:not any(x[0]=='UNMATCHED' for x in log))
+          (out/'regression.json').write_text(json.dumps(dict(checks=checks,records=records,failures=failures,requests=log,mode='inline original JS/CSS+mock transport' if local else 'local HTTP with intercepted API',source=str(src)),ensure_ascii=False,indent=2));print(json.dumps(checks,ensure_ascii=False,indent=2));sys.exit(1 if any(x['status']=='FAIL' for x in checks) or failures else 0)
+          PYTEST_R3
+          GAK_SRC="$PWD" GAK_OUT="$PWD/qa-r3-evidence" python /tmp/gakudo-r3-regression.py | tee qa-r3-evidence/results.log
+      - name: Preserve iPad regression and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gakudo-r3-ipad-regression-${{ github.sha }}
+          path: qa-r3-evidence/
           if-no-files-found: warn
